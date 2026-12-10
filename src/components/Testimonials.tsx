@@ -58,7 +58,7 @@ export default function Testimonials() {
       <h2 className="text-center font-display text-[30px] font-bold leading-[1.02] tracking-tight text-dream-ink sm:text-5xl">
         Reviews
       </h2>
-      <p className="mx-auto mt-4 max-w-xl text-center text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+      <p className="mx-auto mt-4 max-w-xl text-center text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
         Real words from teams, brands, and businesses we&apos;ve printed for.
       </p>
 
@@ -97,12 +97,12 @@ export default function Testimonials() {
                 ))}
               </div>
 
-              <p className="mt-4 flex-1 text-[16.5px] leading-[1.65] text-dream-ink/85 sm:text-[17px]">
+              <p className="mt-4 flex-1 text-[16px] leading-[1.65] text-dream-ink/85 sm:text-[17px]">
                 {t.quote}
               </p>
 
               <p className="mt-6 font-display text-[14px] font-bold uppercase tracking-wide text-dream-ink">
-               , {t.name}
+               {t.name}
               </p>
             </article>
           ))}

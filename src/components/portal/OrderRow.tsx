@@ -169,7 +169,7 @@ export function OrderListRow({ o, columns = false }: { o: OrderRow; columns?: bo
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
-            <span className="font-display text-[15px] font-semibold text-dream-ink">{o.order_number ?? "Order"}</span>
+            <span className="font-display text-[16px] font-semibold text-dream-ink">{o.order_number ?? "Order"}</span>
             {meta &&
               (columns ? (
                 <span className="xl:hidden">

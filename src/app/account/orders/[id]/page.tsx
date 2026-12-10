@@ -108,7 +108,7 @@ export default async function OrderDetailPage({
       <div className="flex items-center justify-between gap-3">
         <Link
           href="/account/orders"
-          className="group inline-flex h-10 items-center gap-1.5 rounded-lg border border-dream-line bg-white pl-3 pr-4 text-sm font-semibold text-dream-ink shadow-[0_1px_1px_0_rgba(27,20,88,0.05)] transition-shadow hover:border-dream-line-strong hover:bg-dream-cream hover:shadow-[0_1px_3px_0_rgba(27,20,88,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple focus-visible:ring-offset-2"
+          className="group inline-flex h-10 items-center gap-1.5 rounded-lg border border-dream-line bg-white pl-3 pr-4 text-sm font-semibold text-dream-ink shadow-[0_1px_1px_0_rgba(27,20,88,0.05)] transition-shadow hover:border-dream-line-strong hover:bg-dream-cream hover:shadow-[0_1px_3px_0_rgba(27,20,88,0.08)] focus-visible:outline-none"
         >
           <svg viewBox="0 0 24 24" className="h-4 w-4 text-dream-purple transition-transform group-hover:-translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M14.5 5.5L8 12l6.5 6.5" />
@@ -121,7 +121,7 @@ export default async function OrderDetailPage({
       {/* Page title: what this is (number + status + date). It used to first
           appear halfway down the page inside the items card. */}
       <div>
-        <h1 className="font-display text-[22px] font-extrabold leading-none text-dream-ink sm:text-3xl">{orderTitle}</h1>
+        <h1 className="font-display text-[20px] font-extrabold leading-none text-dream-ink sm:text-3xl">{orderTitle}</h1>
         <p className="mt-1 text-sm text-dream-muted">Placed {placedOn}</p>
       </div>
 

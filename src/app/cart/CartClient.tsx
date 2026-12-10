@@ -5,7 +5,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/cart/CartContext";
-import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
 import { PROVINCES, calcTax, isProvinceCode, provinceName } from "@/lib/pricing/tax";
 import { Field } from "@/components/ui/Field";
@@ -210,7 +209,7 @@ export function CartClient({
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-44 pt-8 sm:px-6 lg:pb-56">
+    <main className="mx-auto w-full max-w-6xl px-4 pb-16 sm:pb-44 pt-8 sm:px-6 lg:pb-56">
       {busy && <OrderPlacingOverlay plural={placingCount > 1} />}
 
       {/* Back to shop, top-left, where people look to keep browsing */}
@@ -224,78 +223,11 @@ export function CartClient({
 
       {/* Header */}
       <header className="mt-4">
-        <h1 className="font-display text-3xl font-extrabold text-dream-ink sm:text-4xl">Your cart</h1>
+        <h1 className="font-display text-2xl font-extrabold text-dream-ink sm:text-4xl">Your cart</h1>
         <p className="mt-1.5 text-sm text-dream-muted">
-          {count} {count === 1 ? "design" : "designs"} ready to send to the shop.
+          {count} {count === 1 ? "design" : "designs"} in your cart
         </p>
       </header>
-
-      {/* Reassurance strip, three promises, each with its own icon badge so it
-          reads as a highlight rather than fine print. On phones it is one row
-          of three small tiles (icon + title, no blurb): stacked full-width
-          cards were pushing the actual cart below the fold. */}
-      <ul className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
-        {[
-          {
-            t: "Free proof first",
-            d: "See it before it prints",
-            iconColor: "text-dream-purple",
-            icon: (
-              <>
-                <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
-                <circle cx="12" cy="12" r="2.6" />
-              </>
-            ),
-          },
-          {
-            t: "No payment now",
-            d: "Pay once you approve",
-            iconColor: "text-dream-purple",
-            icon: (
-              <>
-                <rect x="2.5" y="6" width="19" height="13" rx="2.5" />
-                <path d="M2.5 10h19" />
-                <path d="M6.5 15h3" />
-              </>
-            ),
-          },
-          {
-            t: "We tidy your art",
-            d: "Our team cleans it up",
-            iconColor: "text-dream-purple",
-            icon: (
-              <>
-                <path d="M9.06 11.9l8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08" />
-                <path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02Z" />
-              </>
-            ),
-          },
-        ].map((r) => (
-          <li
-            key={r.t}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-dream-line bg-white px-2 py-3 text-center sm:flex-row sm:items-center sm:gap-3 sm:px-4 sm:py-3.5 sm:text-left sm:shadow-[0_1px_0_0_rgba(27,20,88,0.04)]"
-          >
-            {/* Bare glyph, no tinted disc: three coloured circles in a row
-                pulled more attention than the promises they illustrate. */}
-            <svg
-              className={cn("h-5 w-5 shrink-0 sm:h-6 sm:w-6", r.iconColor)}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              {r.icon}
-            </svg>
-            <div className="leading-tight">
-              <p className="text-[13px] font-bold text-dream-ink sm:text-sm">{r.t}</p>
-              <p className="mt-0.5 hidden text-[14px] text-dream-muted sm:block">{r.d}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
 
       <div className="mt-8 flex flex-col gap-8 lg:flex-row lg:items-start">
         {/* Left, carted designs. Sticky on desktop so the designs stay in view
@@ -339,7 +271,7 @@ export function CartClient({
                           item.productName
                         )}
                       </p>
-                      <p className="truncate text-[13px] text-dream-muted">{item.colourSummary}</p>
+                      <p className="truncate text-[14px] text-dream-muted">{item.colourSummary}</p>
                       {isUnderMinimum(Number(item.quantity) || 0, minQty) && (
                         <p className="inline-flex w-fit items-center gap-1.5 rounded-full bg-dream-warn-soft px-2.5 py-1 text-[14px] font-semibold text-dream-warn">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0" aria-hidden>
@@ -349,7 +281,7 @@ export function CartClient({
                         </p>
                       )}
                     </div>
-                    <span className="shrink-0 font-display text-lg font-extrabold text-dream-purple">
+                    <span className="shrink-0 font-display text-base sm:text-lg font-extrabold text-dream-purple">
                       {formatCAD(item.total)}
                     </span>
                   </div>
@@ -395,7 +327,7 @@ export function CartClient({
 
             <div className="px-5 py-5 sm:px-6">
               {/* Your contact */}
-              <p className="text-[14px] font-bold uppercase tracking-[0.04em] text-dream-purple">Your contact</p>
+              <p className="text-[16px] font-semibold text-dream-ink">Your contact</p>
               {/* Always two explicit columns: with grid-cols-1 below 400px the
                   col-span-2 fields created an implicit auto column sized by the
                   input's intrinsic width, squeezing "First name" into a wrap. */}
@@ -415,8 +347,8 @@ export function CartClient({
               </div>
 
               {/* Fulfillment, segmented Ship / Pickup */}
-              <p className="mt-6 text-[14px] font-bold uppercase tracking-[0.04em] text-dream-purple">How you&rsquo;ll get it</p>
-              <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-dream-cream p-1">
+              <p className="mt-6 text-[16px] font-semibold text-dream-ink">How you&rsquo;ll get it</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <ToggleSeg active={fulfillment === "ship"} onClick={() => setFulfillment("ship")}>Ship to me</ToggleSeg>
                 <ToggleSeg active={fulfillment === "pickup"} onClick={() => setFulfillment("pickup")}>Pick up</ToggleSeg>
               </div>
@@ -426,7 +358,7 @@ export function CartClient({
                   it reads alongside the choice rather than buried under the form. */}
               {fulfillment === "pickup" && (
                 <div className="mt-3 rounded-xl border border-dream-line-strong bg-dream-cream/60 p-4">
-                  <p className="text-[14px] font-bold uppercase tracking-[0.04em] text-dream-purple">Pick up from</p>
+                  <p className="text-[16px] font-semibold text-dream-ink">Pick up from</p>
                   {pickupAddress ? (
                     <>
                       <address className="mt-1.5 whitespace-pre-line font-display text-base font-bold not-italic leading-snug text-dream-ink">
@@ -496,42 +428,38 @@ export function CartClient({
                   shipping + tax), not just the goods subtotal. Tax is computed
                   live from the province in their address above. */}
               <div className="mt-5 border-t border-dream-line pt-4">
-                <p className="text-[14px] font-bold uppercase tracking-[0.04em] text-dream-purple">Order summary</p>
+                <p className="text-[16px] font-semibold text-dream-ink">Order summary</p>
                 <dl className="mt-3 space-y-2 text-sm">
                   <div className="flex items-center justify-between">
                     <dt className="text-dream-muted">{count === 1 ? "Design" : `Designs (${count})`}</dt>
-                    <dd className="font-semibold text-dream-ink">{formatCAD(subtotal)}</dd>
+                    <dd className="text-dream-ink">{formatCAD(subtotal)}</dd>
                   </div>
                   {rushTier && rushAmount > 0 && (
                     <div className="flex items-center justify-between">
                       <dt className="text-dream-muted">
                         Rush (+{rushTier.pct}%, {rushTier.days} business days)
                       </dt>
-                      <dd className="font-semibold text-dream-ink">{formatCAD(rushAmount)}</dd>
+                      <dd className="text-dream-ink">{formatCAD(rushAmount)}</dd>
                     </div>
                   )}
                   <div className="flex items-center justify-between">
                     <dt className="text-dream-muted">Shipping</dt>
-                    <dd className="font-semibold text-dream-success">Free</dd>
+                    <dd className="text-dream-ink">Free</dd>
                   </div>
                   <div className="flex items-center justify-between">
                     <dt className="text-dream-muted">
-                      {province ? `Tax · ${provinceName(province)} (${tax.lines.map((l) => l.label).join(" + ")})` : "Tax"}
+                      {province ? `Tax, ${provinceName(province)} (${tax.lines.map((l) => l.label).join(" + ")})` : "Tax"}
                     </dt>
-                    <dd className={cn("font-semibold", province ? "text-dream-ink" : "text-dream-faint")}>
+                    <dd className={province ? "text-dream-ink" : "text-dream-faint"}>
                       {province ? formatCAD(tax.total) : "Enter province"}
                     </dd>
                   </div>
                 </dl>
                 <div className="mt-3 flex items-center justify-between gap-3 border-t border-dream-line pt-3">
-                  <div>
-                    <span className="font-display text-sm font-bold text-dream-ink">Estimated total</span>
-                    <p className="mt-0.5 text-[14px] text-dream-faint">Final pricing confirmed on your proof before you pay.</p>
-                  </div>
-                  <span className="rounded-xl bg-dream-sun px-3 py-1.5 font-display text-xl font-extrabold text-dream-ink shadow-[0_3px_0_0_rgba(27,20,88,0.18)]">
-                    {formatCAD(grandTotal)}
-                  </span>
+                  <span className="text-[16px] font-semibold text-dream-ink">Estimated total</span>
+                  <span className="text-[16px] sm:text-[17px] font-semibold text-dream-ink">{formatCAD(grandTotal)}</span>
                 </div>
+                <p className="mt-1 text-[12px] text-dream-muted">Final price confirmed on your proof.</p>
               </div>
 
               {notice && <p className="mt-3 rounded-xl bg-dream-success-soft px-3 py-2 text-sm text-dream-success">{notice}</p>}
@@ -567,8 +495,8 @@ export function CartClient({
 /** Numbered step heading, a purple circle badge + Archivo label. */
 function SectionHeading({ n, children }: { n: number; children: React.ReactNode }) {
   return (
-    <h2 className="flex items-center gap-2.5 font-display text-lg font-extrabold text-dream-ink">
-      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-dream-purple text-sm font-bold text-white">
+    <h2 className="flex items-center gap-2.5 font-display text-base sm:text-lg font-extrabold text-dream-ink">
+      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-dream-purple text-[11px] font-bold text-white">
         {n}
       </span>
       {children}
@@ -585,8 +513,8 @@ function ToggleSeg({ active, onClick, children }: { active: boolean; onClick: ()
       aria-pressed={active}
       className={
         active
-          ? "rounded-lg bg-white px-3 py-2 text-sm font-bold text-dream-ink shadow-[0_2px_0_0_rgba(27,20,88,0.12)]"
-          : "rounded-lg px-3 py-2 text-sm font-semibold text-dream-muted transition-colors hover:text-dream-ink"
+          ? "rounded-lg border border-dream-purple bg-dream-lavender-soft px-3 py-2.5 text-sm font-bold text-dream-ink"
+          : "rounded-lg border border-dream-line bg-white px-3 py-2.5 text-sm font-semibold text-dream-muted transition-colors hover:text-dream-ink"
       }
     >
       {children}

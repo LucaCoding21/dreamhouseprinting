@@ -189,7 +189,7 @@ export function OrderTracker({
                     </svg>
                   </span>
                 )}
-                <h2 className="min-w-0 font-display text-lg font-extrabold leading-none text-dream-ink">{headline}</h2>
+                <h2 className="min-w-0 font-display text-base sm:text-lg font-extrabold leading-none text-dream-ink">{headline}</h2>
               </div>
               <p className="mt-1.5 text-sm leading-snug text-dream-muted">{subline}</p>
             </div>
@@ -277,7 +277,7 @@ export function OrderTracker({
       <div className="p-5 sm:p-8">
         {/* Title with a sketchy underline + a little twinkle */}
         <div className="relative inline-block">
-          <h2 className="font-display text-lg font-extrabold text-dream-ink sm:text-[26px]">Order status</h2>
+          <h2 className="font-display text-base font-extrabold text-dream-ink sm:text-[26px]">Order status</h2>
           <svg viewBox="0 0 220 10" preserveAspectRatio="none" className="absolute -bottom-1.5 left-0 h-2 w-[85%] text-dream-purple/60" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
             <path d="M2 6C40 2 120 2 218 5" />
           </svg>
@@ -286,7 +286,7 @@ export function OrderTracker({
         {/* Current stage on the left, doodle dog on an organic blob on the right */}
         <div className="mt-5 flex flex-col gap-4 sm:mt-6 sm:gap-6 lg:flex-row lg:items-center lg:justify-center lg:gap-20">
           <div className="min-w-0">
-            <div className="font-display text-[26px] font-extrabold leading-tight text-dream-ink sm:whitespace-nowrap sm:text-[34px]">
+            <div className="font-display text-[24px] font-extrabold leading-tight text-dream-ink sm:whitespace-nowrap sm:text-[34px]">
               {current.label}
             </div>
             <p className="mt-1.5 text-sm leading-relaxed text-dream-muted lg:whitespace-nowrap">

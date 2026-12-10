@@ -42,7 +42,7 @@ function Hero() {
             Dreamhouse<span className="hidden lg:inline">.</span>
           </h1>
 
-          <p className="mt-7 max-w-[560px] text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-7 max-w-[560px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             We started Dreamhouse as a Vancouver print shop that puts quality,
             customers, and employees first. Everyone here cares about what
             they do, so your order gets the same care.
@@ -187,12 +187,12 @@ function WhatWeDo() {
           </div>
           {/* mt-8 separates this from the heading, which only renders at lg.
               Below that it was stacking on the grid's row gap under the photos. */}
-          <p className="text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px] lg:mt-8">
+          <p className="text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px] lg:mt-8">
             Everyone here at Dreamhouse Printing once worked at another print
             shop, and we all walked away with the same thought: this could be
             done better.
           </p>
-          <p className="mt-4 text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             After years of working at other shops we realized &ldquo;This
             won&apos;t get done right unless we do it ourselves&rdquo;. So we
             pooled our money, bought out an old shop that was closing down,
@@ -200,11 +200,11 @@ function WhatWeDo() {
             insane they let people drive these things) and moved into our
             current home on Alexander Street.
           </p>
-          <p className="mt-4 text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             Our goal is to be the type of business we would want to buy from
             customers, and to be the bosses we always wanted as employees.
           </p>
-          <p className="mt-4 text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             We started Dreamhouse to build something that was ours, and every
             customer that stops by our site or makes an order helps us do that.
             Thanks for being a part of it, and thanks for taking the time to
@@ -305,12 +305,12 @@ function BehindTheScenes() {
 
         {/* Copy, below the reels on phones and above them from sm up */}
         <div className="order-3 mt-8 max-w-[560px] text-left sm:order-2 sm:mt-7">
-          <p className="text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             Ever wondered how a blank shirt turns into the real thing? Here&apos;s
             a look inside the shop, from burning screens to the press pulling
             ink, so you can see exactly where your order gets made.
           </p>
-          <p className="mt-4 text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             Every order runs through these same hands and machines. No
             middleman, no guesswork, just real people making your stuff right
             here in the shop.
@@ -353,7 +353,7 @@ function ReadyCTA() {
           </h2>
         </Reveal>
         <Reveal variant="up" delay={80}>
-          <p className="mt-6 text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+          <p className="mt-6 text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
             Kick off a quote whenever you&apos;re ready, or send us a message
             if you&apos;d rather chat it through first. We&apos;re always
             around :)
@@ -363,13 +363,13 @@ function ReadyCTA() {
           <div className="mx-auto mt-10 flex max-w-[340px] flex-col items-stretch justify-center gap-4 sm:max-w-none sm:flex-row sm:items-center sm:gap-5">
             <Link
               href="/shop"
-              className="rough-pill rough-pill-filled rough-pill-lean inline-flex w-full items-center justify-center px-10 py-5 font-display text-lg font-bold text-white transition-transform hover:-translate-y-0.5 sm:w-auto"
+              className="rough-pill rough-pill-filled rough-pill-lean inline-flex w-full items-center justify-center px-10 py-5 font-display text-base sm:text-lg font-bold text-white transition-transform hover:-translate-y-0.5 sm:w-auto"
             >
               Start your order
             </Link>
             <Link
               href="/contact"
-              className="rough-pill rough-pill-outline rough-pill-lean inline-flex w-full items-center justify-center px-10 py-5 font-display text-lg font-bold text-dream-purple transition-transform hover:-translate-y-0.5 sm:w-auto"
+              className="rough-pill rough-pill-outline rough-pill-lean inline-flex w-full items-center justify-center px-10 py-5 font-display text-base sm:text-lg font-bold text-dream-purple transition-transform hover:-translate-y-0.5 sm:w-auto"
             >
               Contact us
             </Link>

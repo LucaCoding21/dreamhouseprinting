@@ -162,10 +162,10 @@ function Hero() {
           <span className="font-display text-[14px] font-bold uppercase tracking-[0.06em] text-dream-purple">
             How to order
           </span>
-          <h1 className="mt-4 max-w-[820px] font-display text-[48px] font-bold leading-[1.0] tracking-tight text-dream-ink sm:text-[58px] md:text-[74px] lg:text-[86px]">
+          <h1 className="mt-4 max-w-[820px] font-display text-[44px] font-bold leading-[1.0] tracking-tight text-dream-ink sm:text-[58px] md:text-[74px] lg:text-[86px]">
             Ordering custom gear is easy.
           </h1>
-          <p className="mt-6 max-w-[560px] text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-6 max-w-[560px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             From first idea to doorstep, here&apos;s exactly how it works. Design
             online or ask for a quick quote, approve a proof, pay, and we print
             it in house right here in Vancouver.
@@ -176,13 +176,13 @@ function Hero() {
           <div className="mt-8 flex items-center gap-3 sm:flex-wrap sm:gap-4">
             <Link
               href="/shop"
-              className="rough-pill rough-pill-filled inline-flex flex-1 items-center justify-center whitespace-nowrap px-5 py-3.5 font-display text-[15px] font-bold text-white transition-transform hover:-translate-y-0.5 sm:flex-none sm:px-8 sm:py-4 sm:text-base"
+              className="rough-pill rough-pill-filled inline-flex flex-1 items-center justify-center whitespace-nowrap px-5 py-3.5 font-display text-[14px] font-bold text-white transition-transform hover:-translate-y-0.5 sm:flex-none sm:px-8 sm:py-4 sm:text-base"
             >
               Start designing
             </Link>
             <Link
               href="/#quick-quote"
-              className="inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-full border-2 border-dream-ink px-5 py-3.5 font-display text-[15px] font-bold text-dream-ink transition-transform hover:-translate-y-0.5 hover:bg-dream-ink hover:text-white sm:flex-none sm:px-8 sm:py-4 sm:text-base"
+              className="inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-full border-2 border-dream-ink px-5 py-3.5 font-display text-[14px] font-bold text-dream-ink transition-transform hover:-translate-y-0.5 hover:bg-dream-ink hover:text-white sm:flex-none sm:px-8 sm:py-4 sm:text-base"
             >
               Get a quote
             </Link>
@@ -242,7 +242,7 @@ function StartOptions() {
               <br />
               to start
             </h2>
-            <p className="mt-10 max-w-[480px] text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+            <p className="mt-10 max-w-[480px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
               Pick whichever fits how you like to work. Both land in the same
               place, with us reviewing your order and sending a proof. Not sure
               which one? Start a design to see live pricing and a mockup, or send
@@ -279,7 +279,7 @@ function StartOptions() {
 
             {/* Accent, small, right */}
             <div className="flex h-36 items-center justify-center rounded-[22px] bg-dream-sun px-3 text-center sm:col-start-5 sm:col-span-2 sm:row-start-3 sm:row-span-1 sm:h-auto">
-              <span className="font-display text-[17px] font-extrabold leading-tight text-dream-ink">
+              <span className="font-display text-[16px] sm:text-[17px] font-extrabold leading-tight text-dream-ink">
                 Printed in house
               </span>
             </div>
@@ -434,10 +434,10 @@ function GoodToKnowSection() {
                 >
                   <GoodIcon name={GOOD_TO_KNOW_ICONS[i]} />
                 </span>
-                <h3 className="mt-3 font-display text-[19px] font-bold leading-tight text-dream-ink sm:mt-5 sm:text-[22px]">
+                <h3 className="mt-3 font-display text-[16px] font-bold leading-tight text-dream-ink sm:mt-5 sm:text-[22px]">
                   {item.title}
                 </h3>
-                <p className="mt-1.5 text-[14.5px] leading-relaxed text-dream-ink-soft sm:mt-2.5">
+                <p className="mt-1.5 text-[14px] sm:text-[14.5px] leading-relaxed text-dream-ink-soft sm:mt-2.5">
                   {item.body}
                 </p>
               </div>
@@ -522,7 +522,7 @@ function FAQ() {
             </h2>
           </Reveal>
           <Reveal variant="up" delay={100}>
-            <p className="mt-4 max-w-[420px] text-[15px] leading-relaxed text-dream-ink-soft">
+            <p className="mt-4 max-w-[420px] text-[14px] sm:text-[15px] leading-relaxed text-dream-ink-soft">
               A few quick answers. Have more?{" "}
               <Link
                 href="/services#faq"

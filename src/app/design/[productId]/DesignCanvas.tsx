@@ -10,6 +10,7 @@ import {
   type NormalizedBox,
 } from "@/lib/design/printArea";
 import { ssLargeImage } from "@/lib/ss/images";
+import { attachPhoneTextField } from "./phoneTextField";
 
 export type PrintBox = NormalizedBox; // normalized 0..1
 
@@ -60,6 +61,10 @@ export interface DesignCanvasHandle {
   duplicateActive: () => Promise<void>;
   flipActive: (axis: "h" | "v") => void;
   centerActiveInPrintArea: () => void;
+  /** Slide the selection to the left, middle or right of its print box. */
+  alignActiveInPrintArea: (align: "left" | "center" | "right") => void;
+  /** Quarter turn clockwise about the art's own centre. */
+  rotateActive: () => void;
   bringForward: () => void;
   sendBackward: () => void;
   setActiveColor: (hex: string) => void;
@@ -107,6 +112,22 @@ const DEFAULT_DIMS = { w: 480, h: 560 };
  * resurrected while the refs no longer track it. Every guide-aware code path
  * (export, measurement, hasObjects) must treat tagged orphans as guides too.
  */
+// Fabric's caret spends nearly a second fading out and in, redrawing every
+// frame, so it looks like it trails behind what you type and tap. Blink it
+// plainly on and off instead, like a normal text field.
+type CursorAnimation = { toValue: number; duration: number; delay?: number; onComplete?: (value: number) => void };
+const textProto = fabric.IText.prototype as unknown as {
+  _animateCursor: (o: CursorAnimation) => unknown;
+  dhCrispCaret?: boolean;
+};
+if (!textProto.dhCrispCaret) {
+  const animateCursor = textProto._animateCursor;
+  textProto._animateCursor = function (o) {
+    return animateCursor.call(this, { ...o, duration: 1, delay: Math.max(o.delay ?? 0, 530) });
+  };
+  textProto.dhCrispCaret = true;
+}
+
 const GUIDE_TAG = "dhGuide" as const;
 
 function isGuideObject(o: fabric.FabricObject): boolean {
@@ -242,6 +263,7 @@ export const DesignCanvas = forwardRef<
       height: dimsRef.current.h,
       backgroundColor: "#ffffff",
       preserveObjectStacking: true,
+      selection: false, // no drag-to-select box on empty space
     });
     canvasRef.current = canvas;
 
@@ -265,6 +287,7 @@ export const DesignCanvas = forwardRef<
       if (!preScene) preScene = canvas.toObject();
     });
     canvas.on("object:modified", () => {
+      emitSel(); // a resize changes the text size the controls show
       if (preScene) {
         onModifyCommitRef.current?.(preScene);
         preScene = null;
@@ -275,14 +298,37 @@ export const DesignCanvas = forwardRef<
     canvas.on("mouse:up", () => {
       preScene = null;
     });
+    const detachPhoneField = attachPhoneTextField(canvas, {
+      fit: fitTextToBox,
+      resized: emitSel,
+      done: (before) => {
+        if (before) onModifyCommitRef.current?.(before);
+        else onChange?.();
+      },
+    });
+    // The caret jumps to its new spot at once, solid, and blinks only when idle.
+    const showCaret = (e: { target?: fabric.FabricObject }) => {
+      const t = e.target as fabric.IText | undefined;
+      if (!t?.isEditing || t.selectionStart !== t.selectionEnd) return;
+      t.initDelayedCursor(true);
+      t.renderCursorOrSelection();
+    };
+    canvas.on("text:changed", showCaret);
+    canvas.on("text:selection:changed", showCaret);
     // Text edits: snapshot on entering the editor, commit on exit only if the
     // text actually changed (so merely clicking into and out of a box is a no-op).
+    canvas.on("text:changed", (e) => {
+      const t = e.target as fabric.IText | undefined;
+      if (t && fitTextToBox(t)) emitSel();
+    });
     let preEdit: object | null = null;
     let preEditText: string | null = null;
     canvas.on("text:editing:entered", (e) => {
       preEdit = canvas.toObject();
       const t = e.target as fabric.IText | undefined;
       preEditText = t ? (t.text ?? "") : "";
+      // The starter words are there to be replaced.
+      if (t?.text === "Your text") t.selectAll();
     });
     canvas.on("text:editing:exited", (e) => {
       const t = e.target as fabric.IText | undefined;
@@ -310,6 +356,7 @@ export const DesignCanvas = forwardRef<
     canvas.on("object:removed", () => onChange?.());
 
     return () => {
+      detachPhoneField();
       canvas.dispose();
       canvasRef.current = null;
     };
@@ -430,6 +477,27 @@ export const DesignCanvas = forwardRef<
     const cx = (r.left + r.width / 2) / w;
     const cy = (r.top + r.height / 2) / h;
     return zoneIndexForPoint(cx, cy, effBoxesRef.current);
+  }
+
+  /**
+   * Keep typed text inside its print box by shrinking it. Lines only break
+   * where the customer pressed return. Returns whether the size changed.
+   */
+  function fitTextToBox(t: fabric.IText): boolean {
+    const box = effBoxesRef.current[Math.max(0, zoneOf(t))];
+    if (!box) return false;
+    const maxWidth = (box.width * dimsRef.current.w) / (t.scaleX || 1);
+    const maxHeight = (box.height * dimsRef.current.h) / (t.scaleY || 1);
+    const before = t.fontSize;
+    while ((t.width > maxWidth || t.height > maxHeight) && t.fontSize > 8) {
+      const ratio = Math.min(maxWidth / t.width, maxHeight / t.height);
+      t.set("fontSize", Math.max(8, Math.min(t.fontSize - 1, Math.floor(t.fontSize * ratio))));
+      t.initDimensions();
+    }
+    if (t.fontSize === before) return false;
+    t.setCoords();
+    canvasRef.current?.requestRenderAll();
+    return true;
   }
 
   /** Centre point of a zone in canvas pixels, for placing new art. Falls back
@@ -600,6 +668,33 @@ export const DesignCanvas = forwardRef<
       canvas.requestRenderAll();
       onChange?.();
     },
+    alignActiveInPrintArea(align) {
+      const canvas = canvasRef.current;
+      const o = canvas?.getActiveObject();
+      if (!canvas || !o) return;
+      o.setCoords();
+      const box = effBoxesRef.current[Math.max(0, zoneOf(o))];
+      if (!box) return;
+      const { w } = dimsRef.current;
+      const b = o.getBoundingRect();
+      const slack = box.width * w - b.width;
+      const target = box.x * w + (align === "left" ? 0 : align === "right" ? slack : slack / 2);
+      o.set("left", (o.left ?? 0) + target - b.left);
+      o.setCoords();
+      canvas.requestRenderAll();
+      onChange?.();
+    },
+    rotateActive() {
+      const canvas = canvasRef.current;
+      const o = canvas?.getActiveObject();
+      if (!canvas || !o) return;
+      const c = o.getCenterPoint();
+      o.set("angle", ((o.angle ?? 0) + 90) % 360);
+      o.setPositionByOrigin(c, "center", "center");
+      o.setCoords();
+      canvas.requestRenderAll();
+      onChange?.();
+    },
     bringForward() {
       const canvas = canvasRef.current;
       const o = canvas?.getActiveObject();
@@ -655,7 +750,8 @@ export const DesignCanvas = forwardRef<
       const canvas = canvasRef.current;
       const o = canvas?.getActiveObject();
       if (canvas && o && o.type === "i-text") {
-        (o as fabric.IText).set({ fontSize: size });
+        // The size is as seen on the shirt, so undo any handle scaling.
+        (o as fabric.IText).set({ fontSize: size / (o.scaleY || 1) });
         o.setCoords();
         canvas.requestRenderAll();
         onChange?.();
@@ -666,7 +762,7 @@ export const DesignCanvas = forwardRef<
       if (!o || o.type !== "i-text") return null;
       const t = o as fabric.IText;
       return {
-        fontSize: Math.round(t.fontSize ?? 40),
+        fontSize: Math.round((t.fontSize ?? 40) * (t.scaleY || 1)),
         textAlign: (t.textAlign as string) ?? "left",
         fill: String(t.fill ?? "#000000"),
         fontFamily: String(t.fontFamily ?? ""),
@@ -805,7 +901,7 @@ export const DesignCanvas = forwardRef<
 
   return (
     <div className="flex w-full justify-center">
-      <canvas ref={elRef} className="rounded-xl border border-dream-line" />
+      <canvas ref={elRef} className="rounded-xl" />
     </div>
   );
 });

@@ -21,10 +21,10 @@ import type { ProductRow } from "@/lib/db/rows";
 export function ProductCard({
   product,
   className,
-  featured = false,
 }: {
   product: ProductRow;
   className?: string;
+  /** Still sorts first; the "Top pick" star is switched off for now. */
   featured?: boolean;
 }) {
   const { qty } = useShopQty();
@@ -68,7 +68,6 @@ export function ProductCard({
       className={cn(
         "group relative flex flex-col overflow-hidden rounded-2xl border border-dream-line bg-white",
         "shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-dream-purple hover:shadow-[0_8px_0_0_rgba(27,20,88,0.9)]",
-        "focus-within:ring-2 focus-within:ring-dream-purple/40",
         className,
       )}
     >
@@ -80,15 +79,6 @@ export function ProductCard({
       />
 
       <div className="relative aspect-square w-full overflow-hidden bg-white">
-        {featured && (
-          <span
-            title="Top pick"
-            className="absolute left-2 top-2 z-20 inline-flex items-center justify-center gap-1 rounded-full bg-dream-sun font-display text-[13px] font-bold text-white max-sm:h-[22px] max-sm:w-[22px] max-sm:text-[14px] max-sm:leading-none sm:px-2 sm:py-0.5"
-          >
-            <span aria-hidden>★</span>
-            <span className="max-sm:sr-only">Top pick</span>
-          </span>
-        )}
         {activeImage ? (
           <Image
             src={activeImage}
@@ -114,11 +104,11 @@ export function ProductCard({
             of the gap under the photo rather than a hole in the card. */}
         <div className="flex min-h-[3.5rem] flex-col justify-end gap-0.5 sm:min-h-[4.5rem]">
           {product.brand && (
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-dream-purple sm:text-[12px]">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-dream-purple sm:text-[12px]">
               {product.brand}
             </span>
           )}
-          <h3 className="line-clamp-2 font-display text-[14px] font-semibold leading-snug text-dream-ink sm:text-lg">
+          <h3 className="line-clamp-2 font-display text-[13px] font-semibold leading-snug text-dream-ink sm:text-base">
             {product.name}
           </h3>
         </div>
@@ -135,7 +125,7 @@ export function ProductCard({
                 onClick={() => setSelected(i)}
                 className={cn(
                   "h-[22px] w-[22px] shrink-0 rounded-full border border-dream-line transition-transform hover:scale-110",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40",
+                  "focus-visible:outline-none ",
                   i === selected && "ring-2 ring-dream-purple ring-offset-1 ring-offset-white",
                 )}
                 style={swatchStyle(c)}
@@ -152,7 +142,7 @@ export function ProductCard({
         <div className="mt-auto border-t border-dream-line pt-2.5 sm:pt-3">
           {/* Priced at the shared shop quantity for a minimum print (1 colour,
               1 location), not the top-volume "as low as" teaser. */}
-          <span className="inline-flex flex-nowrap items-baseline gap-x-1 self-start whitespace-nowrap font-display text-[15px] font-bold text-dream-ink sm:gap-x-1.5 sm:text-lg">
+          <span className="inline-flex flex-nowrap items-baseline gap-x-1 self-start whitespace-nowrap font-display text-[14px] font-bold text-dream-ink sm:gap-x-1.5 sm:text-lg">
             {/* 10px: this row has to fit "AT 25 UNITS $18.58 /unit" on one line
                 inside a half-width card on a 320px phone. */}
             <span className="text-[10px] font-semibold uppercase tracking-wide text-dream-ink/55">

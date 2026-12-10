@@ -63,7 +63,7 @@ export function TurnaroundField({
   }
 
   const numInput =
-    "h-9 w-14 rounded-lg border border-dream-line bg-white px-2 text-center text-base font-semibold tabular-nums text-dream-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple disabled:opacity-60 sm:text-sm";
+    "h-9 w-14 rounded-lg border border-dream-line bg-white px-2 text-center text-base font-semibold tabular-nums text-dream-ink focus-visible:outline-none disabled:opacity-60 sm:text-sm";
 
   const status =
     ready?.state === "running" ? (
@@ -127,7 +127,7 @@ export function TurnaroundField({
               if (next) run(() => setTurnaroundAction(order.id, { kind: "date", date: next }), "In-hands date saved");
             }}
             // 16px text below sm or iOS Safari zooms the page on focus.
-            className="mt-1.5 h-9 w-full rounded-lg border border-dream-line bg-white px-2 text-base font-semibold text-dream-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple sm:text-sm"
+            className="mt-1.5 h-9 w-full rounded-lg border border-dream-line bg-white px-2 text-base font-semibold text-dream-ink focus-visible:outline-none sm:text-sm"
           />
         ) : (
           <div className="mt-0.5 text-sm font-semibold text-dream-ink">

@@ -70,7 +70,7 @@ export function Toaster() {
             type="button"
             aria-label="Dismiss notification"
             onClick={() => dismiss(t.id)}
-            className="-mr-1 -mt-1 rounded p-1 text-dream-muted transition-colors hover:text-dream-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+            className="-mr-1 -mt-1 rounded p-1 text-dream-muted transition-colors hover:text-dream-ink focus-visible:outline-none"
           >
             <svg
               viewBox="0 0 16 16"

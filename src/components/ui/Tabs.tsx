@@ -116,7 +116,7 @@ export function TabsTrigger({
       onClick={() => ctx.setValue(value)}
       className={cn(
         "-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40 rounded-t",
+        "focus-visible:outline-none rounded-t",
         active
           ? "border-dream-purple text-dream-purple"
           : "border-transparent text-dream-muted hover:text-dream-ink",

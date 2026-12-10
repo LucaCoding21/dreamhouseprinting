@@ -53,7 +53,7 @@ export default async function MyDesignsPage() {
             className="h-28 w-auto"
           />
           <div>
-            <h3 className="font-display text-lg font-bold text-dream-ink">No saved designs yet</h3>
+            <h3 className="font-display text-base sm:text-lg font-bold text-dream-ink">No saved designs yet</h3>
             <p className="mx-auto mt-1 max-w-sm text-sm text-dream-muted">
               Head to the shop, drop your art on a shirt, and save it. Your work in
               progress will wait for you right here.
@@ -83,7 +83,7 @@ export default async function MyDesignsPage() {
                 href={`/design/${d.product_id}?design=${d.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group flex h-full flex-col overflow-hidden rounded-2xl border border-dream-line bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-dream-purple hover:shadow-[0_8px_0_0_rgba(27,20,88,0.9)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+                className="group flex h-full flex-col overflow-hidden rounded-2xl border border-dream-line bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-dream-purple hover:shadow-[0_8px_0_0_rgba(27,20,88,0.9)] focus-visible:outline-none"
               >
                 {/* Mockup */}
                 <div className="relative aspect-square w-full overflow-hidden border-b border-dream-line bg-white">

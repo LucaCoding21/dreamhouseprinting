@@ -47,7 +47,7 @@ export function BalanceDueBanner({
     <div className="rounded-3xl bg-dream-sun px-5 py-4 shadow-sm">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="min-w-0 flex-1">
-          <div className="font-display text-lg font-extrabold text-dream-ink">
+          <div className="font-display text-base sm:text-lg font-extrabold text-dream-ink">
             Balance due: {formatCAD(amountDue)}
           </div>
           <p className="mt-0.5 text-sm text-dream-ink/80">

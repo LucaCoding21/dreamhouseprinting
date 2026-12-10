@@ -96,7 +96,7 @@ export const DropdownMenuTrigger = React.forwardRef<
         setOpen(!open);
       }}
       className={cn(
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40 rounded-lg",
+        "focus-visible:outline-none rounded-lg",
         className,
       )}
       {...props}

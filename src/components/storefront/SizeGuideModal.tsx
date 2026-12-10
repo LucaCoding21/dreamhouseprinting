@@ -50,7 +50,7 @@ export function SizeGuideModal({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl">
           <div className="p-5 pb-3 pr-12">
-            <h2 className="font-display text-lg font-bold text-dream-ink">Size guide</h2>
+            <h2 className="font-display text-base sm:text-lg font-bold text-dream-ink">Size guide</h2>
             <p className="mt-0.5 text-sm text-dream-muted">{productName}</p>
           </div>
 

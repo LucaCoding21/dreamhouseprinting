@@ -253,7 +253,7 @@ export function ProductGallery({
         {/* 1, Identity: brand/sku, then the product name as the clear primary */}
         <div>
           {(brand || sku) && (
-            <p className="flex items-center gap-2 text-[14px] font-medium uppercase tracking-wide text-dream-muted lg:font-semibold">
+            <p className="flex items-center gap-2 text-[12px] sm:text-[14px] font-medium uppercase tracking-wide text-dream-muted lg:font-semibold">
               {brand && <span>{brand}</span>}
               {brand && sku && (
                 <span aria-hidden="true" className="text-dream-faint">/</span>
@@ -261,7 +261,7 @@ export function ProductGallery({
               {sku && <span className="font-medium normal-case tracking-normal text-dream-faint">SKU {sku}</span>}
             </p>
           )}
-          <h1 className="mt-1.5 font-display text-3xl font-bold leading-tight text-dream-ink sm:text-4xl">
+          <h1 className="mt-1.5 font-display text-2xl font-bold leading-tight text-dream-ink sm:text-4xl">
             {name}
           </h1>
         </div>
@@ -300,7 +300,7 @@ export function ProductGallery({
                   aria-pressed={idx === selectedColour}
                   className={cn(
                     "relative h-8 w-8 rounded-full border border-dream-line transition-transform",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40",
+                    "focus-visible:outline-none ",
                     c.inStock
                       ? "hover:scale-105"
                       : "cursor-not-allowed opacity-50",
@@ -403,7 +403,7 @@ export function ProductGallery({
               <p className="text-[14px] font-semibold uppercase tracking-wide text-dream-muted">
                 Estimated total
               </p>
-              <p className="font-display text-3xl font-extrabold text-dream-purple-dark">
+              <p className="font-display text-2xl font-extrabold text-dream-purple-dark sm:text-3xl">
                 from {formatCAD(startingPrice)}
                 <span className="ml-1 text-base font-normal text-dream-muted">/unit</span>
               </p>

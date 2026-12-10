@@ -90,7 +90,7 @@ export default async function AccountDashboardPage() {
         <section className="rounded-lg border border-dream-line bg-white p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-lg font-bold text-dream-ink">Ready for your approval</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold text-dream-ink">Ready for your approval</h2>
               <p className="text-sm text-dream-ink-soft">Approve the proof and we’ll get it printing.</p>
             </div>
             {needsApproval.length > 1 && (
@@ -140,7 +140,7 @@ export default async function AccountDashboardPage() {
       {/* SECONDARY, the main content: everything currently moving. */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold text-dream-ink">In progress</h2>
+          <h2 className="font-display text-base sm:text-lg font-bold text-dream-ink">In progress</h2>
           <Link
             href="/account/orders"
             className="inline-flex items-center gap-1 font-display text-sm font-bold text-dream-purple underline-offset-4 hover:underline"

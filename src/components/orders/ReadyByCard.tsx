@@ -57,7 +57,7 @@ export function ReadyByCard({ ready, compact = false, className }: { ready: Read
         <CalendarIcon className="mt-0.5 h-5 w-5 shrink-0 text-dream-purple" />
         <div className="min-w-0">
           <p className="text-xs text-dream-muted">{label}</p>
-          <p className={cn("font-display font-bold leading-snug text-dream-ink", long ? "text-[15px]" : "text-base text-dream-purple")}>
+          <p className={cn("font-display font-bold leading-snug text-dream-ink", long ? "text-[14px] sm:text-[15px]" : "text-base text-dream-purple")}>
             {headline}
           </p>
           {detail && <p className="mt-0.5 text-[13px] leading-snug text-dream-muted">{detail}</p>}
@@ -79,7 +79,7 @@ export function ReadyByCard({ ready, compact = false, className }: { ready: Read
       <span aria-hidden className="h-8 w-px shrink-0 bg-dream-line" />
       <div className="min-w-0 flex-1">
         <div className="text-sm text-dream-muted">{label}</div>
-        <div className={cn("font-display font-bold leading-snug", long ? "text-[15px] text-dream-ink" : "text-base text-dream-purple")}>
+        <div className={cn("font-display font-bold leading-snug", long ? "text-[14px] sm:text-[15px] text-dream-ink" : "text-base text-dream-purple")}>
           {headline}
         </div>
         {detail && <div className="mt-0.5 text-sm leading-snug text-dream-muted">{detail}</div>}

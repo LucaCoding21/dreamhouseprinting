@@ -325,6 +325,15 @@ Platform architecture (new this build):
 
 - **Catalog emptied + bulk product actions (2026-11-06, tsc+eslint clean, headless-QA'd with throwaway products, uncommitted):** per Julian ("small selection to start"), all 19 live products were set `is_active=false` via a service-role script, so the shop shows 0 products until he turns his picks on; nothing deleted (25 products, pricing and print areas intact). Admin products list now has checkboxes + a bar above the list (pinned under the header, phones keep it at the bottom once something is ticked) with **Make live / Hide / Delete** (select-all is the header checkbox) (`BulkProductActions.tsx`; `setProductsActiveAction`, `deleteProductsAction`, `productsUsageAction`). Actions only touch ticked rows still on screen, so a filter change can't delete something out of view; Make live skips and names unpriced products. Removed the "still loading the catalog" line from the shop empty state.
 
+- **Phone polish pass (2026-12-10, build clean, checked in headless WebKit at 320/390px, not on a real iPhone):** mostly the phone designer, its Quantity & sizes step, the cart and the product page. Full list is in the commit message. Things to know before editing:
+  - **Phone designer**: `MobileEditTools.tsx` is the edit sheet for selected art. `phoneTextField.ts` swaps in a real `<textarea>` while text is edited, so iOS gives native select-all/copy/paste. Text stays on one line and shrinks to fit. The tool sheet has its own title row with the X (`SHEET_TITLE`); the aside must hide when `!(sheetOpen && leftOpen)` or that row covers Continue.
+  - **Review step scrolls as a normal page on phones** (inner scroller only from lg). A locked `h-dvh` screen made Safari drag the page behind it.
+  - **Reopening a saved design** takes its mockups only after every side has FINISHED drawing (`drawingScenes`), which fixed the random "Preview unavailable". `ScaledBox` ignores 0x0 sizes, which fixed the jump when switching Front/Back/Sleeve.
+  - **Dialogs** lock the page through `lib/lockPageScroll.ts`; `body { overflow: hidden }` alone does nothing here because `<html>` has its own overflow.
+  - **Phone text sizes**: 12 caption, 14 body/labels, 16 sub-headings, 20 sections, 24 page titles and prices, 30/44 marketing headings. Catalog cards are the exception (13 names, 10 unit labels, so the price fits one line). Use these; don't add in-between sizes.
+  - **No focus glow**: ring classes were removed site-wide; keyboard users get an outline from `globals.css`.
+  - **Testing on a phone**: use `npm run build && npx next start -p 3001 -H 0.0.0.0`, not `npm run dev`. Dev CSS keeps one file name, so Safari reuses old styles and fixes look broken.
+
 ### Pick up from here
 
 1. Read this file + `BUILD_PLAN.md` (phase checklist) + the `project_platform_build` / `project_supabase_mcp_mismatch` / `reference_ss_activewear` memories.

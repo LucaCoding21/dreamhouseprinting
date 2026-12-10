@@ -259,7 +259,7 @@ function Hero() {
               </span>
             </h1>
 
-            <p className="mt-7 max-w-[640px] text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+            <p className="mt-7 max-w-[640px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
               Custom screen printing, embroidery, and DTF printing in
               Vancouver for shirts, hoodies, hats, and bags. Built for local
               brands, small businesses, and teams.
@@ -348,7 +348,7 @@ function Methods() {
             Three ways to print custom apparel in Vancouver<span className="hidden lg:inline">.</span>
           </h2>
           <div>
-            <p className="text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+            <p className="text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
               Screen printing, embroidery, and DTF, all done in house in
               Vancouver. Pick the method that fits your job, your timeline,
               and your budget.
@@ -378,7 +378,7 @@ function Methods() {
                 the card can be content-height. `sm:contents` dissolves this
                 wrapper from sm up, restoring the absolute-positioned layout. */}
             <div className="flex items-start justify-between gap-4 sm:contents">
-              <h3 className={`font-display text-[26px] font-bold leading-tight sm:text-[30px] ${m.titleColor}`}>
+              <h3 className={`font-display text-[24px] font-bold leading-tight sm:text-[30px] ${m.titleColor}`}>
                 {m.name}
               </h3>
 
@@ -395,7 +395,7 @@ function Methods() {
 
             {/* Normal flow under the title/photo row at base; the pinned
                 side-by-side 58% layout returns at sm. */}
-            <p className={`static bottom-7 left-8 right-8 z-10 mt-5 text-[15px] leading-relaxed sm:absolute sm:mt-0 sm:left-9 sm:max-w-[58%] sm:text-[16px] ${m.descColor}`}>
+            <p className={`static bottom-7 left-8 right-8 z-10 mt-5 text-[14px] leading-relaxed sm:absolute sm:mt-0 sm:left-9 sm:max-w-[58%] sm:text-[16px] ${m.descColor}`}>
               {m.description}
             </p>
           </Reveal>
@@ -458,14 +458,14 @@ function Products() {
                 <span className="text-[14px] font-bold uppercase tracking-[0.14em] text-dream-ink/70">
                   from
                 </span>
-                <span className="font-display text-[17px] font-bold leading-none text-dream-ink">
+                <span className="font-display text-[16px] sm:text-[17px] font-bold leading-none text-dream-ink">
                   {cat.startingAt}
                 </span>
               </span>
 
               <div className="mt-5 flex items-center justify-between gap-3 px-1">
                 <div className="min-w-0">
-                  <h3 className="font-display text-[22px] font-bold leading-tight tracking-tight text-dream-ink lg:text-[24px]">
+                  <h3 className="font-display text-[20px] sm:text-[22px] font-bold leading-tight tracking-tight text-dream-ink lg:text-[24px]">
                     {cat.name}
                   </h3>
                   <p className="mt-1.5 text-[14px] leading-snug text-dream-ink/70">
@@ -563,12 +563,12 @@ function CTA() {
       <div className="absolute inset-0 -z-10 bg-dream-ink/55" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-[1400px] flex-col items-center px-6 py-20 text-center lg:px-10 lg:py-24">
         <Reveal variant="up">
-          <h2 className="font-display text-4xl font-bold leading-[1.02] tracking-tight sm:text-5xl md:text-[56px] lg:text-[64px]">
+          <h2 className="font-display text-3xl font-bold leading-[1.02] tracking-tight sm:text-5xl md:text-[56px] lg:text-[64px]">
             Ready when you are!
           </h2>
         </Reveal>
         <Reveal variant="up" delay={80}>
-          <p className="mt-6 max-w-[520px] text-[15px] leading-relaxed text-white/80 sm:text-base">
+          <p className="mt-6 max-w-[520px] text-[14px] leading-relaxed text-white/80 sm:text-base">
             Browse our selection below and submit an order, or if you still have questions, feel free to contact us :)
           </p>
         </Reveal>
@@ -596,7 +596,7 @@ function CTA() {
             ))}
             <Link
               href="/shop"
-              className="relative inline-flex items-center justify-center rounded-full bg-dream-sun px-10 py-5 font-display text-lg font-bold text-dream-ink transition-transform hover:-translate-y-0.5"
+              className="relative inline-flex items-center justify-center rounded-full bg-dream-sun px-10 py-5 font-display text-base sm:text-lg font-bold text-dream-ink transition-transform hover:-translate-y-0.5"
             >
               Start your order
             </Link>
@@ -604,7 +604,7 @@ function CTA() {
 
           <Link
             href="/contact"
-            className="inline-flex items-center justify-center rounded-full border-2 border-white px-10 py-5 font-display text-lg font-bold text-white transition-transform hover:-translate-y-0.5 hover:bg-white hover:text-dream-ink"
+            className="inline-flex items-center justify-center rounded-full border-2 border-white px-10 py-5 font-display text-base sm:text-lg font-bold text-white transition-transform hover:-translate-y-0.5 hover:bg-white hover:text-dream-ink"
           >
             Contact us
           </Link>
@@ -689,7 +689,7 @@ function SectionHeader({
         {title}
       </h2>
       {subtitle ? (
-        <p className="mt-4 text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+        <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
           {subtitle}
         </p>
       ) : null}

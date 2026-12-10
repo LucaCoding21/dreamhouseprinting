@@ -320,7 +320,7 @@ export function ProductEditor({
           href={`/shop/${product.id}`}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-dream-line bg-white px-4 font-display text-sm font-medium text-dream-ink transition-colors hover:bg-dream-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-dream-line bg-white px-4 font-display text-sm font-medium text-dream-ink transition-colors hover:bg-dream-bg focus-visible:outline-none"
         >
           {isActive ? "View live page" : "Preview in shop"}
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-dream-muted" aria-hidden="true">

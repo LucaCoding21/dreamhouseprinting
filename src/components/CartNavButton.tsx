@@ -52,7 +52,7 @@ export default function CartNavButton({ iconClassName = NAV_ICON_CLASS }: { icon
         aria-label={`Cart${count ? ` (${count})` : ""}`}
         title="Your cart"
         onClick={() => setOpen(true)}
-        className="relative inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+        className="relative inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none"
       >
         <CartIcon className={iconClassName} />
         {ready && count > 0 && (
@@ -85,7 +85,10 @@ export default function CartNavButton({ iconClassName = NAV_ICON_CLASS }: { icon
           aria-modal="true"
           aria-label="Your cart"
           className={cn(
-            "absolute right-0 top-0 flex h-full w-full max-w-lg flex-col bg-white shadow-[-12px_0_40px_-12px_rgba(27,20,88,0.35)] transition-transform duration-300 ease-out",
+            "absolute right-0 top-0 flex h-full w-full max-w-lg flex-col bg-white transition-[transform,box-shadow] duration-300 ease-out",
+            // Only while open: parked off-screen, the shadow still bled onto the
+            // right edge of every page.
+            open && "shadow-[-12px_0_40px_-12px_rgba(27,20,88,0.35)]",
             open ? "translate-x-0" : "translate-x-full",
           )}
         >

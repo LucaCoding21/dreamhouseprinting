@@ -28,7 +28,6 @@ const METHODS: Record<MethodKey, MethodInfo> = {
     images: [
       { src: "/screen-printing-process-vancouver.jpeg", alt: "Screen printing press applying ink to a shirt in our Vancouver shop" },
       { src: "/screen-printed-tshirt-vancouver.jpeg", alt: "Finished screen-printed custom t-shirt" },
-      { src: "/custom-printed-tshirts-vancouver.jpeg", alt: "Stack of custom screen-printed t-shirts" },
     ],
     pros: [
       "Bright, vivid colours",

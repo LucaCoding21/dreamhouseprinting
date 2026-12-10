@@ -700,3 +700,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     font-size: 16px !important;
   }
 }
+
+/* Fabric's hidden text-editing field. It lives in <body> and tracks the caret,
+   so a long line of text used to carry it past the screen edge and stretch the
+   whole page sideways. Pin it to the left edge. */
+textarea[data-fabric="textarea"] {
+  position: fixed !important;
+  left: 0 !important;
+}
+
+/* No glow around things that are tapped or clicked: fields show focus with
+   their border colour. People moving by keyboard still need to see where they
+   are, so they (and only they) get a plain outline. */
+@media (hover: hover) and (pointer: fine) {
+  :where(a, button, summary, [role="button"], [role="tab"], [role="switch"], [tabindex="0"], input[type="checkbox"], input[type="radio"]):focus-visible {
+    outline: 2px solid var(--color-dream-purple);
+    outline-offset: 2px;
+  }
+}

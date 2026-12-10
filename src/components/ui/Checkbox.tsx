@@ -19,7 +19,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
         disabled={disabled}
         className={cn(
           "peer h-4 w-4 shrink-0 cursor-pointer appearance-none rounded border border-dream-line-strong bg-white",
-          "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40",
+          "transition-colors focus-visible:outline-none ",
           "checked:border-dream-purple checked:bg-dream-purple",
           "disabled:cursor-not-allowed disabled:opacity-50",
           className,

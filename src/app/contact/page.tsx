@@ -15,7 +15,7 @@ const TOPICS = [
 type Topic = (typeof TOPICS)[number]["value"];
 
 const inputCls =
-  "w-full rounded-2xl border border-dream-ink/15 bg-white px-4 py-3.5 text-base text-dream-ink placeholder:text-dream-ink/40 outline-none transition hover:border-dream-ink/40 focus:border-dream-purple focus:ring-4 focus:ring-dream-purple/20 disabled:opacity-60";
+  "w-full rounded-2xl border border-dream-ink/15 bg-white px-4 py-3.5 text-base text-dream-ink placeholder:text-dream-ink/40 outline-none transition hover:border-dream-ink/40 focus:border-dream-purple disabled:opacity-60";
 
 // 12 sun rays around the submit button, same recipe used elsewhere on the site.
 const SUBMIT_RAYS = Array.from({ length: 12 }, (_, i) => {
@@ -107,7 +107,7 @@ export default function ContactPage() {
             ) : (
               <form onSubmit={onSubmit} className="flex flex-col gap-6">
                 <div>
-                  <h2 className="font-display text-[28px] font-bold leading-tight text-dream-ink sm:text-[32px]">
+                  <h2 className="font-display text-[24px] font-bold leading-tight text-dream-ink sm:text-[32px]">
                     Drop us a line.
                   </h2>
                   <p className="mt-2 text-[14px] text-dream-ink-soft sm:text-[15px]">
@@ -239,7 +239,7 @@ export default function ContactPage() {
           </div>
 
           {/* Sidebar */}
-          <aside className="flex flex-col gap-5">
+          <aside className="flex min-w-0 flex-col gap-5">
             <ContactCard
               kicker="Email"
               heading="admin@dreamhouseprinting.com"
@@ -312,7 +312,7 @@ function Hero() {
           </span>
           <span className="hidden lg:inline">.</span>
         </h1>
-        <p className="mt-6 max-w-[560px] text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+        <p className="mt-6 max-w-[560px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
           Got a question, an idea, or just want to chat about a project? Pick
           the way that works for you, whether that&apos;s the form, email, or
           a quick call.
@@ -361,18 +361,18 @@ function PriceMatchCard() {
   };
 
   const compactInputCls =
-    "rounded-xl border border-dream-ink/15 bg-white px-3.5 py-2.5 text-sm text-dream-ink placeholder:text-dream-ink/40 outline-none transition hover:border-dream-ink/40 focus:border-dream-purple focus:ring-4 focus:ring-dream-purple/20 disabled:opacity-60";
+    "rounded-xl border border-dream-ink/15 bg-white px-3.5 py-2.5 text-sm text-dream-ink placeholder:text-dream-ink/40 outline-none transition hover:border-dream-ink/40 focus:border-dream-purple disabled:opacity-60";
 
   return (
     <div className="rounded-[24px] border-2 border-dream-ink bg-dream-lavender-soft px-6 py-5 shadow-[0_4px_0_0_rgba(27,20,88,0.9)] sm:px-8 sm:py-6">
       <p className="text-[13px] font-semibold text-dream-purple">
         Coastal Reign and Get Bold orders
       </p>
-      <h2 className="mt-1 font-display text-[19px] font-bold leading-tight text-dream-ink sm:text-[21px]">
+      <h2 className="mt-1 font-display text-[16px] font-bold leading-tight text-dream-ink sm:text-[21px]">
         Submitting a Coastal Reign or Get Bold order for a price matching
         discount?
       </h2>
-      <p className="mt-1 text-[13.5px] leading-relaxed text-dream-ink-soft sm:text-[14px]">
+      <p className="mt-1 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[14px]">
         Paste your order link below. Coastal Reign orders need to show{" "}
         <span className="font-semibold text-dream-ink">
           &ldquo;Pending Mockup Approval&rdquo;
@@ -474,7 +474,7 @@ function BeforeYouWrite({ inline = false }: { inline?: boolean }) {
         <span className="font-display text-[13px] font-bold uppercase text-dream-purple">
           Before you write
         </span>
-        <h2 className="mt-2 font-display text-[26px] font-bold leading-tight tracking-tight text-dream-ink">
+        <h2 className="mt-2 font-display text-[24px] sm:text-[26px] font-bold leading-tight tracking-tight text-dream-ink">
           Three things that speed it up.
         </h2>
         <div className="mt-5 grid gap-4">
@@ -482,7 +482,7 @@ function BeforeYouWrite({ inline = false }: { inline?: boolean }) {
             <div key={item.n} className="rough-card relative px-6 py-5">
               <div className="flex items-baseline gap-2.5">
                 <span className="font-display text-[13px] font-bold text-dream-purple">{item.n}</span>
-                <h3 className="font-display text-[17px] font-bold leading-tight text-dream-ink">
+                <h3 className="font-display text-[16px] sm:text-[17px] font-bold leading-tight text-dream-ink">
                   {item.title}
                 </h3>
               </div>
@@ -552,7 +552,7 @@ function ContactCard({
         <span className="font-display text-[14px] font-bold uppercase text-dream-purple">
           {kicker}
         </span>
-        <p className="mt-1 break-words font-display text-[15px] font-bold leading-tight text-dream-ink sm:text-[18px]">
+        <p className="mt-1 [overflow-wrap:anywhere] font-display text-[14px] font-bold leading-tight text-dream-ink sm:text-[18px]">
           {heading}
         </p>
         <p className="mt-1.5 text-[14px] leading-relaxed text-dream-ink-soft sm:mt-2 sm:text-[14px]">
@@ -591,17 +591,17 @@ function SentState({ onReset }: { onReset: () => void }) {
           <path d="M5 12.5 L10 17.5 L19.5 7" />
         </svg>
       </div>
-      <h2 className="mt-5 font-display text-[28px] font-bold leading-tight text-dream-ink sm:text-[32px]">
+      <h2 className="mt-5 font-display text-[24px] font-bold leading-tight text-dream-ink sm:text-[32px]">
         Got it, thanks!
       </h2>
-      <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-dream-ink-soft">
+      <p className="mx-auto mt-3 max-w-[420px] text-[14px] sm:text-[15px] leading-relaxed text-dream-ink-soft">
         We&apos;ll be in touch soon. In the meantime, you can keep browsing or
         grab a quick quote.
       </p>
       <div className="mt-7 flex flex-wrap items-center justify-center gap-4">
         <Link
           href="/#quick-quote"
-          className="rough-pill rough-pill-filled inline-flex items-center justify-center px-7 py-3.5 font-display text-[15px] font-bold text-white transition-transform hover:-translate-y-0.5"
+          className="rough-pill rough-pill-filled inline-flex items-center justify-center px-7 py-3.5 font-display text-[16px] font-bold text-white transition-transform hover:-translate-y-0.5"
         >
           Start a quote
         </Link>

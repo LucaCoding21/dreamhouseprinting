@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { correctSearchTokens, searchStem, searchTokens } from "@/lib/searchTypos";
 import { getProfile, isStaff } from "@/lib/auth";
 import type { CategoryRow, ProductRow, DecorationMethodRow } from "./rows";
 
@@ -39,11 +40,6 @@ export async function getMajorCategories(): Promise<CategoryRow[]> {
   return cats.filter((c) => c.is_major && !c.parent_id);
 }
 
-/** Crude plural stem, enough for a catalogue of garment words. */
-function searchStem(s: string): string {
-  return s.toLowerCase().replace(/(?:ies)$/, "y").replace(/s$/, "");
-}
-
 /**
  * What customers call things versus what the catalogue calls them. Keyed by the
  * STEMMED word, values are stemmed on use. Bidirectional by convention: if you
@@ -65,6 +61,21 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
   jumper: ["sweatshirt", "hoodie"],
   sweater: ["sweatshirt", "crewneck"],
 };
+
+/**
+ * Words a search is allowed to be corrected to: the garment words above, plus
+ * whatever the live categories, product names and brands actually say.
+ */
+async function getSearchVocabulary(cats: CategoryRow[]): Promise<Set<string>> {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.from("products").select("name, brand").eq("is_active", true);
+  const text = [
+    ...Object.entries(SEARCH_SYNONYMS).flatMap(([k, v]) => [k, ...v]),
+    ...cats.map((c) => c.name),
+    ...(data ?? []).flatMap((p) => [p.name ?? "", p.brand ?? ""]),
+  ];
+  return new Set(text.flatMap(searchTokens));
+}
 
 export async function getActiveProducts(filter: ProductFilter = {}): Promise<ProductRow[]> {
   const supabase = await createSupabaseServerClient();
@@ -91,17 +102,20 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pro
     // sides, stem (plural tolerance), expand through the synonym map, and
     // prefix-match; matching category ids join the name ilikes in one OR.
     // Commas/parens are stripped because they would break PostgREST or().
-    const term = filter.search.trim().replace(/[,()]/g, " ").replace(/\s+/g, " ").trim();
+    let term = filter.search.trim().replace(/[,()]/g, " ").replace(/\s+/g, " ").trim();
     if (term) {
+      const cats = await getCategories();
+      const typed = searchTokens(term);
+      const qTokens = correctSearchTokens(typed, await getSearchVocabulary(cats));
+      // Only when a typo was fixed, search (and rank) on the corrected phrase.
+      if (qTokens.join(" ") !== typed.join(" ")) term = qTokens.join(" ");
       searchTerm = term;
-      const qTokens = term.split(/[^a-z0-9]+/i).filter(Boolean).map(searchStem);
       // Every word the query could reasonably mean: "bags" -> bag, tote.
       const words = new Set<string>();
       for (const t of qTokens) {
         words.add(t);
         for (const syn of SEARCH_SYNONYMS[t] ?? []) words.add(searchStem(syn));
       }
-      const cats = await getCategories();
       const catIds = cats
         .filter((c) => {
           const cTokens = c.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(searchStem);
@@ -109,7 +123,8 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pro
             cTokens.some(
               (ct) =>
                 ct === qt ||
-                ct.startsWith(qt) ||
+                // Two letters minimum, or the "t" of "t-shirt" pulls in toques.
+                (qt.length >= 2 && ct.startsWith(qt)) ||
                 // "t-shirt" tokenizes to [t, shirt]; let a longer query word
                 // match a shorter category word too, but never on stubs.
                 (qt.length >= 3 && qt.startsWith(ct) && ct.length >= 3),
@@ -121,6 +136,8 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pro
       // otherwise "bags" misses a product literally called "Tote Bag".
       const ors = [`name.ilike.%${term}%`];
       for (const w of words) if (w.length >= 3) ors.push(`name.ilike.%${w}%`);
+      // Brands match on what was typed, not on its synonyms.
+      for (const t of qTokens) if (t.length >= 3) ors.push(`brand.ilike.%${t}%`);
       for (const id of catIds) ors.push(`category_id.eq.${id}`, `subcategory_id.eq.${id}`);
       q = q.or(ors.join(","));
       searchWords = [...words];
@@ -158,7 +175,7 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pro
     const nameWords = name.split(/[^a-z0-9]+/).filter(Boolean).map(searchStem);
     if (searchWords.some((w) => nameWords.includes(w))) return 3;
     if (searchWords.some((w) => nameWords.some((nw) => nw.startsWith(w)))) return 2;
-    return 1; // matched on category, or mid-word only
+    return 1; // matched on category or brand, or mid-word only
   };
   const ranked = rows
     .map((p, i) => ({ p, s: score(p), i }))

@@ -62,7 +62,7 @@ export function RushRequest({
 }) {
   return (
     <div className={cn("border-t border-dream-line pt-5", className)}>
-      <h3 className="font-display text-lg font-bold leading-tight text-dream-ink">Request a rush</h3>
+      <h3 className="text-[16px] font-semibold leading-tight text-dream-ink">Request a rush</h3>
       <p className="mt-1 text-sm leading-relaxed text-dream-muted">
         We&apos;ll do our best to accommodate requested rushes.
       </p>

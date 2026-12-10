@@ -745,7 +745,7 @@ export default function QuoteCard() {
                         type="button"
                         onClick={onSubmit}
                         disabled={submitting}
-                        className="h-12 flex-1 rounded-xl border-2 border-dream-ink bg-white px-6 font-display text-lg font-bold text-dream-ink shadow-[0_4px_0_0_rgba(27,20,88,0.9)] transition active:translate-y-[2px] active:shadow-[0_2px_0_0_rgba(27,20,88,0.9)] disabled:opacity-60 sm:flex-none"
+                        className="h-12 flex-1 rounded-xl border-2 border-dream-ink bg-white px-6 font-display text-base sm:text-lg font-bold text-dream-ink shadow-[0_4px_0_0_rgba(27,20,88,0.9)] transition active:translate-y-[2px] active:shadow-[0_2px_0_0_rgba(27,20,88,0.9)] disabled:opacity-60 sm:flex-none"
                       >
                         {submitting ? "Sending…" : "Submit :)"}
                       </button>
@@ -1237,8 +1237,8 @@ function PriceCard({
           letter-spacing: uppercase + 0.12em tracking made "Estimated price"
           wrap to two lines on a 375px phone. */}
       <div className="flex flex-col gap-0.5">
-        <span className="text-[14px] text-dream-ink/55">Final quote may vary</span>
-        <span className="font-display text-[15px] font-bold text-dream-ink/70">
+        <span className="text-[14px] font-medium text-dream-ink/70">Final quote may vary</span>
+        <span className="text-[14px] font-medium text-dream-ink/70">
           Estimated price
         </span>
       </div>
@@ -1324,7 +1324,7 @@ function SuccessCard() {
       <h2 className="mt-6 font-display text-3xl font-bold text-dream-ink sm:text-4xl">
         Got it! :)
       </h2>
-      <p className="mt-4 text-lg text-dream-ink-soft">
+      <p className="mt-4 text-base sm:text-lg text-dream-ink-soft">
         Julian will get back to you within{" "}
         <span className="font-semibold text-dream-ink">24 hours</span> with your quote.
       </p>
@@ -1357,7 +1357,7 @@ function Field({
 }
 
 const inputCls =
-  "w-full rounded-2xl border-[1.5px] border-dream-ink/80 bg-white px-4 py-3.5 text-base text-dream-ink placeholder:text-dream-ink/40 outline-none transition focus:border-dream-purple focus:ring-4 focus:ring-dream-purple/20";
+  "w-full rounded-2xl border-[1.5px] border-dream-ink/80 bg-white px-4 py-3.5 text-base text-dream-ink placeholder:text-dream-ink/40 outline-none transition focus:border-dream-purple ";
 
 function StepProduct({
   data,
@@ -1568,7 +1568,7 @@ function StepArtwork({
             </svg>
           </div>
           <div>
-            <p className="font-display text-lg font-bold text-dream-ink">Upload Files Here</p>
+            <p className="font-display text-base sm:text-lg font-bold text-dream-ink">Upload Files Here</p>
             <p className="text-[14px] text-dream-ink-soft">
               Artwork, mockups, logos, PNG, JPG, PDF, AI, EPS (max 25MB each)
             </p>

@@ -37,7 +37,7 @@ export function PortalMobileMenu({ name }: { name: string }) {
         aria-expanded={open}
         aria-controls="portal-mobile-menu"
         aria-label={open ? "Close menu" : "Open menu"}
-        className="grid h-10 w-10 place-items-center rounded-full border border-dream-line bg-white text-dream-ink transition-colors hover:text-dream-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple focus-visible:ring-offset-2 lg:hidden"
+        className="grid h-10 w-10 place-items-center rounded-full border border-dream-line bg-white text-dream-ink transition-colors hover:text-dream-purple focus-visible:outline-none lg:hidden"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
           {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}

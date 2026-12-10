@@ -62,12 +62,12 @@ export default async function ShopPage({
         <div className="relative z-10 mx-auto max-w-[96rem] px-4 pb-4 pt-10 sm:px-6 sm:pb-28 sm:pt-14">
           <header className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-7">
             <div className="relative">
-              <h1 className="font-display font-extrabold text-[26px] leading-[0.95] tracking-tight text-dream-ink sm:text-4xl lg:text-5xl">
+              <h1 className="font-display font-extrabold text-[24px] leading-[0.95] tracking-tight text-dream-ink sm:text-4xl lg:text-5xl">
                 Shop Custom Apparel
               </h1>
               {/* Subtitle is desktop-only: on a phone it cost two lines of the
                   fold for copy the shopper does not need before browsing. */}
-              <p className="mt-5 hidden max-w-sm text-[15px] leading-relaxed text-dream-ink-soft sm:block">
+              <p className="mt-5 hidden max-w-sm text-[14px] sm:text-[15px] leading-relaxed text-dream-ink-soft sm:block">
                 Pick a blank, customize it in our designer, and get a free proof before we print.
               </p>
               <TitleUnderline className="mt-2 hidden h-auto w-44 sm:block sm:w-72" />
@@ -428,7 +428,7 @@ function Tile({
       href={href}
       className={cn(
         // White card, icon centered, label tucked at the bottom.
-        "group flex aspect-[16/10] min-h-28 flex-col items-center justify-center gap-2.5 rounded-2xl border-2 bg-white p-3 transition-all duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40",
+        "group flex aspect-[16/10] min-h-28 flex-col items-center justify-center gap-2.5 rounded-2xl border-2 bg-white p-3 transition-all duration-200 hover:-translate-y-1 focus-visible:outline-none ",
         active
           ? "border-dream-purple bg-dream-purple/[0.06] shadow-[0_6px_0_0_rgba(118,100,255,0.18)]"
           : "border-dream-line shadow-sm hover:border-dream-lavender hover:shadow-md",

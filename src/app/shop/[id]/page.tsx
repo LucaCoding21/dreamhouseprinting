@@ -187,7 +187,7 @@ export default async function ProductDetailPage({
       <div className="mb-6 flex items-center justify-between gap-3">
         <Link
           href={backHref}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[13px] font-semibold text-dream-muted transition-colors hover:text-dream-purple sm:gap-1.5 sm:text-sm"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[14px] font-semibold text-dream-muted transition-colors hover:text-dream-purple sm:gap-1.5 sm:text-sm"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true">
             <path d="m15 18-6-6 6-6" />
@@ -204,7 +204,7 @@ export default async function ProductDetailPage({
                 ? `/shop/${nextProduct.id}?from=${encodeURIComponent(from)}`
                 : `/shop/${nextProduct.id}`
             }
-            className="inline-flex min-w-0 items-center gap-1 text-[13px] font-semibold text-dream-muted transition-colors hover:text-dream-purple sm:gap-1.5 sm:text-sm lg:hidden"
+            className="inline-flex min-w-0 items-center gap-1 text-[14px] font-semibold text-dream-muted transition-colors hover:text-dream-purple sm:gap-1.5 sm:text-sm lg:hidden"
             title={nextProduct.name}
           >
             <span className="truncate">Next {shortProductName(nextProduct.name)}</span>
@@ -242,8 +242,9 @@ export default async function ProductDetailPage({
               </li>
             </>
           )}
-          <li aria-hidden="true" className="text-dream-faint">/</li>
-          <li className="truncate font-semibold text-dream-ink">{product.name}</li>
+          {/* Phones skip it: the product title sits right below the photo. */}
+          <li aria-hidden="true" className="hidden text-dream-faint lg:list-item">/</li>
+          <li className="hidden truncate font-semibold text-dream-ink lg:list-item">{product.name}</li>
         </ol>
       </nav>
 
@@ -279,7 +280,7 @@ export default async function ProductDetailPage({
       {related.length > 0 && (
         <section className="mt-10 sm:mt-24">
           <div className="mb-4 flex items-baseline justify-between gap-3">
-            <h2 className="font-display text-[22px] font-bold text-dream-ink sm:text-3xl">
+            <h2 className="font-display text-[20px] font-bold text-dream-ink sm:text-3xl">
               You might also like
             </h2>
             <Link
@@ -339,7 +340,7 @@ function ValueProps() {
             {p.icon}
           </span>
           <div>
-            <h3 className="font-display text-lg font-bold text-dream-ink">
+            <h3 className="font-display text-base sm:text-lg font-bold text-dream-ink">
               {p.title}
             </h3>
             <p className="mt-1 text-sm leading-relaxed text-dream-ink-soft">

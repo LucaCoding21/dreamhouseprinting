@@ -147,7 +147,7 @@ export function DetailedQuote({
         aria-expanded={estimateOpen}
         aria-controls="instant-estimate-panel"
         onClick={() => setEstimateOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-dream-lavender-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-dream-purple/40"
+        className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-dream-lavender-mist focus-visible:outline-none"
       >
         <span className="flex items-center gap-3">
           <svg
@@ -171,7 +171,7 @@ export function DetailedQuote({
             <line x1="8" y1="18" x2="12" y2="18" />
           </svg>
           <span>
-            <span className="block font-display text-xl font-bold text-dream-ink">
+            <span className="block font-display text-base font-bold text-dream-ink sm:text-xl">
               Instant quote
             </span>
             <span className="mt-0.5 block text-[14px] text-dream-muted">
@@ -310,7 +310,7 @@ export function DetailedQuote({
               quantity is off-preset, so the active choice is always obvious. */}
           <div
             className={cn(
-              "flex h-10 w-full items-center justify-between overflow-hidden rounded-full border bg-white transition-colors focus-within:border-dream-purple focus-within:ring-1 focus-within:ring-dream-purple sm:h-9 sm:w-auto sm:justify-start",
+              "flex h-10 w-full items-center justify-between overflow-hidden rounded-full border bg-white transition-colors focus-within:border-dream-purple sm:h-9 sm:w-auto sm:justify-start",
               isPresetQty ? "border-dream-line" : "border-dream-purple ring-1 ring-dream-purple",
             )}
           >
@@ -319,7 +319,7 @@ export function DetailedQuote({
               onClick={() => setQtyFromControl(qty - 1)}
               disabled={qty <= QTY_MIN}
               aria-label="Decrease quantity"
-              className="flex h-full w-12 shrink-0 items-center justify-center text-lg font-bold text-dream-ink-soft transition-colors hover:bg-dream-bg disabled:opacity-40 disabled:hover:bg-transparent sm:w-9 sm:text-base"
+              className="flex h-full w-12 shrink-0 items-center justify-center text-base font-bold text-dream-ink-soft transition-colors hover:bg-dream-bg disabled:opacity-40 disabled:hover:bg-transparent sm:w-9 sm:text-base"
             >
               &minus;
             </button>
@@ -342,7 +342,7 @@ export function DetailedQuote({
               onClick={() => setQtyFromControl(qty + 1)}
               disabled={qty >= QTY_MAX}
               aria-label="Increase quantity"
-              className="flex h-full w-12 shrink-0 items-center justify-center text-lg font-bold text-dream-ink-soft transition-colors hover:bg-dream-bg disabled:opacity-40 disabled:hover:bg-transparent sm:w-9 sm:text-base"
+              className="flex h-full w-12 shrink-0 items-center justify-center text-base font-bold text-dream-ink-soft transition-colors hover:bg-dream-bg disabled:opacity-40 disabled:hover:bg-transparent sm:w-9 sm:text-base"
             >
               +
             </button>
@@ -362,10 +362,10 @@ export function DetailedQuote({
             (was-price + est. total) share a bottom line. */}
         <div className="flex items-stretch justify-between gap-3">
           <div className="flex flex-col justify-between">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-dream-purple-dark/70">
+            <p className="text-[14px] font-semibold text-dream-purple-dark/70">
               Your price
             </p>
-            <p className="font-display text-3xl font-extrabold leading-none text-dream-purple-dark">
+            <p className="font-display text-2xl font-extrabold leading-none sm:text-3xl text-dream-purple-dark">
               {formatCAD(result.perUnit)}
               <span className="ml-1 text-sm font-semibold text-dream-purple-dark/60">/unit</span>
             </p>
@@ -381,7 +381,7 @@ export function DetailedQuote({
             </p>
           </div>
           <div className="flex shrink-0 flex-col justify-between text-right">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-dream-purple-dark/70">
+            <p className="text-[14px] font-semibold text-dream-purple-dark/70">
               {qty} unit{qty === 1 ? "" : "s"}
             </p>
             <p className="font-display text-xl font-bold leading-none text-dream-ink">
@@ -393,7 +393,7 @@ export function DetailedQuote({
       </div>
 
       {/* Estimate note. Short enough to hold one line on a phone. */}
-      <p className="text-center text-[13px] text-dream-muted sm:text-[14px]">
+      <p className="text-center text-[12px] text-dream-muted sm:text-[14px]">
         Estimate only · free art proof before we print.
       </p>
       </div>

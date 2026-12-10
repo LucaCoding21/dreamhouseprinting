@@ -57,7 +57,7 @@ export function ShippingClient({
           {/* Left, delivery + timeline */}
           <div className="flex-1">
             <section className="rounded-2xl border border-dream-line bg-white p-6">
-              <h2 className="font-display text-lg font-bold">Delivery</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold">Delivery</h2>
               <p className="mt-1 text-sm text-dream-muted">{checkout.shippingNote}</p>
               <div className={cn("mt-4 grid grid-cols-1 gap-3", checkout.pickupEnabled && "sm:grid-cols-2")}>
                 <OptionCard
@@ -81,7 +81,7 @@ export function ShippingClient({
 
             {checkout.rushEnabled && (
               <section className="mt-6 rounded-2xl border border-dream-line bg-white p-6">
-                <h2 className="font-display text-lg font-bold">
+                <h2 className="font-display text-base sm:text-lg font-bold">
                   How soon do you need it? <span className="text-sm font-medium text-dream-faint">(optional)</span>
                 </h2>
                 <p className="mt-1 text-sm text-dream-muted">{checkout.timelineNote}</p>

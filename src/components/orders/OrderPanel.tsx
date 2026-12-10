@@ -33,7 +33,7 @@ export function OrderPanel({
   const shell = cn("rounded-3xl border border-dream-line bg-white shadow-sm", className);
   const header = (
     <>
-      <h2 className="min-w-0 font-display text-lg font-bold text-dream-ink">{title}</h2>
+      <h2 className="min-w-0 font-display text-base sm:text-lg font-bold text-dream-ink">{title}</h2>
       {tag && <span className="shrink-0">{tag}</span>}
       {action && <div className="ml-auto flex items-center">{action}</div>}
     </>

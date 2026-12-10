@@ -130,7 +130,7 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
           items. */}
       <section className="rounded-2xl border border-dream-line bg-white shadow-sm sm:rounded-3xl">
         <div className="p-5 sm:p-6">
-          <h2 className="font-display text-lg font-extrabold text-dream-ink sm:text-2xl">Order details</h2>
+          <h2 className="font-display text-base font-extrabold text-dream-ink sm:text-2xl">Order details</h2>
 
           <div className="mt-4 md:grid md:grid-cols-[1.55fr_1fr] md:gap-8 md:items-start">
             <div className="min-w-0">
@@ -168,7 +168,7 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="break-words font-display text-[15px] font-bold leading-snug text-dream-ink">
+                              <div className="break-words font-display text-[16px] font-bold leading-snug text-dream-ink">
                                 {li.product_name}
                               </div>
                               {li.colourName && <div className="mt-1 text-sm text-dream-muted">{li.colourName}</div>}
@@ -277,7 +277,7 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
                 summary of the items beside it rather than another item. */}
             <div className="mt-5 rounded-2xl border border-dream-line bg-dream-bg p-5 sm:p-6 md:mt-0 md:p-7">
               <div className="flex items-center justify-between gap-3">
-                <h3 className="font-display text-[15px] font-bold text-dream-ink">Payment summary</h3>
+                <h3 className="font-display text-[16px] font-bold text-dream-ink">Payment summary</h3>
                 {paymentTag}
               </div>
               {/* Per item: how many pieces at what price each, so the subtotal

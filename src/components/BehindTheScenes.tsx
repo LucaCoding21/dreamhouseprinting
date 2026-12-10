@@ -87,12 +87,12 @@ export default function BehindTheScenes() {
 
         {/* Copy, below the reels on phones and above them from sm up */}
         <div className="order-3 mt-8 max-w-[560px] text-left sm:order-2 sm:mt-7">
-          <p className="text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             Ever wondered how a blank shirt turns into the real thing? Here&apos;s
             a look inside the shop, from burning screens to the press pulling
             ink, so you can see exactly where your order gets made.
           </p>
-          <p className="mt-4 text-[15px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
+          <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             Every order runs through these same hands and machines. No
             middleman, no guesswork, just real people making your stuff right
             here in the shop.

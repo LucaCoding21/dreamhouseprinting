@@ -184,9 +184,9 @@ export function SortSelect({ value }: { value: string }) {
         onClick={() => (open ? setOpen(false) : openMenu())}
         className={cn(
           "flex h-11 items-center gap-2 rounded-full border bg-white pl-4 pr-3 font-display text-[14px] font-semibold text-dream-ink transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40",
+          "focus-visible:outline-none ",
           open
-            ? "border-dream-purple ring-2 ring-dream-purple/25"
+            ? "border-dream-purple"
             : "border-dream-line hover:border-dream-lavender",
         )}
       >

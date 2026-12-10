@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -23,6 +24,7 @@ import {
   pricingColourCount,
   type ColourAnalysis,
 } from "@/lib/design/colourCount";
+import { MobileEditTools } from "./MobileEditTools";
 import { saveDraftAction, type DesignSubmitInput } from "./actions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
@@ -40,7 +42,7 @@ import {
   nextCurveBreak,
   priceFromCurveForPrints,
 } from "@/lib/pricing/quote";
-import { addBusinessDaysIso, fmtDaysRange, fmtReadyDay, readyWindow, shopToday } from "@/lib/orders/turnaround";
+import { addBusinessDaysIso, fmtReadyDay, readyWindow, shopToday } from "@/lib/orders/turnaround";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { swatchStyle, isNearWhite } from "@/lib/swatch";
 import { DESIGNER_FONTS, type DesignerFont } from "@/lib/fonts";
@@ -214,6 +216,18 @@ const TOOLS: { id: Tool; label: string; icon: string }[] = [
  * colour + the three art tools + notes), in the order the reference designers
  * use: the garment first, then ways to put art on it, then notes.
  */
+/** The purple baked into the tool SVG files, so the drawn-in-code icons match. */
+const TOOL_ICON = "#7664ff";
+
+/** Headings for the phone tool sheet. */
+const SHEET_TITLE: Record<Tool, string> = {
+  colour: "Colour",
+  upload: "Upload artwork",
+  text: "Add text",
+  clipart: "Clip art",
+  notes: "Leave a note",
+};
+
 const MOBILE_TABS: {
   id: Tool;
   label: string;
@@ -224,7 +238,7 @@ const MOBILE_TABS: {
     id: "colour",
     label: "Product",
     node: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-[20px] w-[20px]" aria-hidden>
         <path d="M8.5 3 5 4.6 3 8.4l2.6 1.7L6.4 9v11.5h11.2V9l.8 1.1L21 8.4l-2-3.8L15.5 3a3.5 3.5 0 0 1-7 0Z" />
       </svg>
     ),
@@ -236,7 +250,7 @@ const MOBILE_TABS: {
     id: "notes",
     label: "Notes",
     node: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-[20px] w-[20px]" aria-hidden>
         <path d="M4 4.5h16v10.5l-4 4.5H4z" />
         <path d="M8 9h8M8 13h5" />
       </svg>
@@ -382,6 +396,8 @@ export function DesignerClient(props: Props) {
   // Zoom of the canvas stage. Single mode fits one canvas at 1; "see both"
   // drops it so two fit side by side.
   const [zoom, setZoom] = useState(1);
+  /** Point of the shown side (0..1) to hold mid-screen through a zoom step. */
+  const zoomFocusRef = useRef<{ x: number; y: number } | null>(null);
   // Width available in the canvas stage; each canvas auto-fits to it (phones)
   // and `zoom` multiplies that fit factor (see ScaledBox).
   const stageAreaRef = useRef<HTMLDivElement | null>(null);
@@ -656,6 +672,9 @@ export function DesignerClient(props: Props) {
     [props.standardTurnaround],
   );
 
+  // Which shirt colour's sizes are showing (0 = the designed one).
+  const [cwTab, setCwTab] = useState(0);
+  const cwOn = Math.min(cwTab, extraColorways.length);
   const colorwayId = useRef(edit?.extraColorways.length ?? 0);
   const usedColours = new Set(colourwayList.map((c) => c.colourName));
   function addColorway() {
@@ -704,6 +723,11 @@ export function DesignerClient(props: Props) {
       cancelled = true;
     };
   }, []);
+
+  // Each step starts at its top: the phone review step scrolls the page itself.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [phase]);
 
   // Keep each Fabric canvas's cached offset in sync with the CSS zoom transform.
   // Also re-measure after a canvas is un-hidden (single<->both / side switch),
@@ -953,19 +977,28 @@ export function DesignerClient(props: Props) {
   // True while that first auto-render is still pending, so the review screen
   // shows a placeholder instead of "Preview unavailable".
   const [awaitingSavedArt, setAwaitingSavedArt] = useState(!!props.startAtReview && !!edit);
+  // Sides whose saved art is being drawn right now. Leaving pendingScenes only
+  // means a side STARTED; taking mockups before it finished lost its art.
+  const drawingScenes = useRef<Set<View>>(new Set());
   async function loadInitialScene(v: View) {
     const scene = pendingScenes.current[v];
     if (!scene) return;
     delete pendingScenes.current[v];
     const c = canvasRefs.current[v];
     if (!c) return;
+    drawingScenes.current.add(v);
     try {
       await c.loadScene(scene);
       onCanvasChange(v);
     } finally {
       // Runs even if this side's scene failed to load, so one bad side can't
       // strand a cart "Edit" on the canvas instead of the review step.
-      if (autoReviewRef.current && views.every((view) => !pendingScenes.current[view])) {
+      drawingScenes.current.delete(v);
+      if (
+        autoReviewRef.current &&
+        drawingScenes.current.size === 0 &&
+        views.every((view) => !pendingScenes.current[view])
+      ) {
         autoReviewRef.current = false;
         setAwaitingSavedArt(false);
         // Fills in the mockups now that every side has its art. Already on the
@@ -1062,7 +1095,8 @@ export function DesignerClient(props: Props) {
       fontWeight: textFont.weight,
       fill: textColor,
       fontSize,
-      textAlign,
+      // Always starts centred, whatever the last text box was set to.
+      textAlign: "center",
       zone: targetZone(v),
     });
     onCanvasChange(v);
@@ -1116,7 +1150,7 @@ export function DesignerClient(props: Props) {
   // panels stay in sync off the single `methodId` state.
   const methodPicker = priceableMethods.length > 0 && (
     <>
-      <div className="mt-5 flex items-center gap-1.5 text-[13px] font-medium text-dream-muted lg:text-[14px]">
+      <div className="mt-5 flex items-center gap-1.5 text-[14px] font-medium text-dream-muted">
         Print method
         <HelpDot
           label="Compare print and embroidery"
@@ -1168,6 +1202,44 @@ export function DesignerClient(props: Props) {
     if (!v) return;
     snapshot(v);
     canvasRefs.current[v]?.flipActive(axis);
+    onCanvasChange(v);
+  }
+
+  /** Zoom about the middle of the screen, whatever is selected: the spot on the
+   *  shirt that is mid-screen stays there. Without this the garment grows from
+   *  the stage's top-left and slides off down the screen. */
+  function changeZoom(next: number) {
+    const stage = stageAreaRef.current?.getBoundingClientRect();
+    const el = displayView ? stageRefs.current[displayView]?.getBoundingClientRect() : null;
+    if (stage && el && el.width && el.height) {
+      const clamp = (n: number) => Math.max(0, Math.min(1, n));
+      zoomFocusRef.current = {
+        x: clamp((stage.left + stage.width / 2 - el.left) / el.width),
+        y: clamp((stage.top + stage.height / 2 - el.top) / el.height),
+      };
+    }
+    setZoom(next);
+  }
+
+  useLayoutEffect(() => {
+    const focus = zoomFocusRef.current;
+    zoomFocusRef.current = null;
+    const stageEl = stageAreaRef.current;
+    const el = displayView ? stageRefs.current[displayView] : null;
+    if (!focus || !stageEl || !el) return;
+    const stage = stageEl.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    stageEl.scrollLeft += box.left + focus.x * box.width - (stage.left + stage.width / 2);
+    stageEl.scrollTop += box.top + focus.y * box.height - (stage.top + stage.height / 2);
+    // Only a zoom step moves the view; the rest is read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom]);
+
+  function rotateArt() {
+    const v = selection?.view ?? activeView;
+    if (!v) return;
+    snapshot(v);
+    canvasRefs.current[v]?.rotateActive();
     onCanvasChange(v);
   }
 
@@ -1246,14 +1318,27 @@ export function DesignerClient(props: Props) {
   }
 
   /** Design -> review. Requires at least one decorated side before continuing. */
+  function takeMockups() {
+    return views
+      .filter((v) => canvasRefs.current[v]?.hasObjects())
+      .map((v) => ({ view: v, url: canvasRefs.current[v]?.exportMockup() ?? "" }))
+      .filter((s) => s.url);
+  }
+
+  // Changing the main shirt colour on the review step: the mockups shown there
+  // are pictures, so retake them once every side's new garment has loaded.
+  const recolouring = useRef<Set<View>>(new Set());
+  function recolourOnReview(name: string) {
+    if (name === colourName) return;
+    recolouring.current = new Set(views);
+    setColourName(name);
+  }
+
   function goToReview() {
     setError(null);
     // One mockup per decorated side (front, back, …), in view order, so the
     // review screen can flip between them.
-    const shots = views
-      .filter((v) => canvasRefs.current[v]?.hasObjects())
-      .map((v) => ({ view: v, url: canvasRefs.current[v]?.exportMockup() ?? "" }))
-      .filter((s) => s.url);
+    const shots = takeMockups();
     if (shots.length === 0) {
       setError("Add some artwork or text to your design first.");
       setEmptyNudge((n) => n + 1);
@@ -1499,7 +1584,10 @@ export function DesignerClient(props: Props) {
       {/* App screen, exactly one viewport tall; each column scrolls on its own.
           The shirt-details section + footer below sit in normal page flow, so
           the whole page scrolls past the editor to reveal them. */}
-      <div className="flex h-dvh flex-col overflow-hidden">
+      {/* The review step on phones scrolls as a normal page instead: a locked
+          screen with its own scroller lets Safari drag the page behind it, and
+          then the form itself stops scrolling. */}
+      <div className={cn("flex flex-col", phase === "review" ? "min-h-dvh lg:h-dvh lg:overflow-hidden" : "h-dvh overflow-hidden")}>
         {/* Slim designer header, the full store nav is intentionally dropped
             here so the canvas gets as much height as possible. Just the logo
             (home), cart, and account; "Back to product" lives on the left rail. */}
@@ -1535,7 +1623,7 @@ export function DesignerClient(props: Props) {
               href="/account"
               aria-label="Your account"
               title="Your account"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none"
             >
               <AccountIcon className="h-[21px] w-[21px]" />
             </Link>
@@ -1559,8 +1647,8 @@ export function DesignerClient(props: Props) {
             // canvas shows between the two. That bar is pt-1 (4px) + a
             // min-h-[3.25rem] (52px) tab + pb-2.5 (10px) = 4.125rem, plus the
             // safe-area inset it also carries.
-            "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(4.125rem+env(safe-area-inset-bottom))] max-lg:z-30 max-lg:rounded-t-3xl max-lg:border-t max-lg:border-dream-line max-lg:shadow-[0_-10px_30px_-12px_rgba(27,20,88,0.35)]",
-            !sheetOpen && "max-lg:hidden"
+            "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(4.125rem+env(safe-area-inset-bottom))] max-lg:z-30 max-lg:rounded-t-3xl max-lg:border-t max-lg:border-dream-line max-lg:shadow-[0_-2px_8px_rgba(27,20,88,0.06)]",
+            !(sheetOpen && leftOpen) && "max-lg:hidden"
           )}
         >
           {/* Vertical icon rail. Its spacing scales with viewport height so the
@@ -1625,7 +1713,8 @@ export function DesignerClient(props: Props) {
                 strokeWidth="1.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={cn("h-5 w-5", tool === "colour" ? "text-white" : "text-dream-ink")}
+                className="h-5 w-5"
+                style={{ color: tool === "colour" ? "white" : TOOL_ICON }}
                 aria-hidden
               >
                 <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.83-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h1.99c3.05 0 5.56-2.5 5.56-5.55C21.96 6.01 17.46 2 12 2z" />
@@ -1682,7 +1771,8 @@ export function DesignerClient(props: Props) {
                 strokeWidth="1.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={cn("h-5 w-5", tool === "notes" ? "text-white" : "text-dream-ink")}
+                className="h-5 w-5"
+                style={{ color: tool === "notes" ? "white" : TOOL_ICON }}
                 aria-hidden
               >
                 <path d="M4 4.5h16v10.5l-4 4.5H4z" />
@@ -1708,22 +1798,27 @@ export function DesignerClient(props: Props) {
             </Link>
           </div>
 
-          {/* Sheet close (mobile only): floats in the sheet's top-right corner,
-              over the tool card's heading row, rather than taking a row of its
-              own above the card. The aside is `fixed` below lg, so absolute
-              positions against it. The tool tab that opened the sheet sits
-              behind it, hence an explicit close. */}
-          <button
-            type="button"
-            onClick={() => setSheetOpen(false)}
-            aria-label="Close panel"
-            className="absolute right-4 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full text-dream-ink-soft transition-colors hover:bg-dream-cream hover:text-dream-ink lg:hidden"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
-          </button>
+          {/* Sheet heading + close (mobile only). Its own row, outside the
+              scrolling panel, so content can never slide underneath the X. */}
+          <div className="flex shrink-0 items-center justify-between gap-3 pl-5 pr-3 pt-2 lg:hidden">
+            <h2 className="flex min-w-0 items-baseline gap-2 font-display text-[16px] font-bold text-dream-ink">
+              {SHEET_TITLE[tool]}
+              {tool === "colour" && (
+                <span className="truncate text-[14px] font-medium text-dream-muted">{colourName || "Pick one"}</span>
+              )}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              aria-label="Close panel"
+              className="grid h-10 w-10 shrink-0 place-items-center text-dream-ink"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          </div>
 
           {/* Panel, scrolls within the fixed-height aside; hidden when collapsed */}
-          <div ref={panelRef} className={cn("no-scrollbar max-h-[50dvh] min-w-0 flex-1 overflow-y-auto p-5 max-lg:pt-4 lg:max-h-none lg:p-6", !leftOpen && "hidden")}>
+          <div ref={panelRef} className={cn("no-scrollbar max-h-[46dvh] min-w-0 flex-1 overflow-y-auto p-5 max-lg:pt-1 lg:max-h-none lg:p-6", !leftOpen && "hidden")}>
             {/* Garment identity, desktop only. In the mobile sheet it repeated
                 above every tool and ate height the tool itself needs; the
                 product is already named on the canvas and in the cart. */}
@@ -1737,17 +1832,16 @@ export function DesignerClient(props: Props) {
                 on their own tab so this one is only about the garment. */}
             {tool === "colour" && (
               <>
-            {/* Name sits right beside the label (not pushed to the far edge),
-                so on phones it stays clear of the floating close X. */}
-            <div className="mt-4 flex items-baseline gap-2 max-lg:mt-0 max-lg:pr-10">
-              <span className="text-[13px] font-medium text-dream-muted lg:text-[14px]">Colour</span>
+            {/* Phones name the colour in the sheet heading instead. */}
+            <div className="mt-4 hidden items-baseline gap-2 lg:flex">
+              <span className="text-[14px] font-medium text-dream-muted">Colour</span>
               <span className="truncate text-[13px] font-bold text-dream-purple lg:text-[14px]">{colourName || "Pick one"}</span>
             </div>
             {/* auto-fill instead of a fixed 6 columns: the swatch is capped at a
                 small size and the row simply fits as many as the panel allows,
                 so a 79-colour garment is a compact block at any width rather
                 than six large discs per row. */}
-            <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(1.85rem,1fr))] gap-2 px-1.5 py-2.5">
+            <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(1.85rem,1fr))] gap-2 px-1.5 py-2.5 max-lg:mt-0">
               {props.colours.map((c) => {
                 const selected = colourName === c.name;
                 return (
@@ -1758,7 +1852,7 @@ export function DesignerClient(props: Props) {
                     aria-pressed={selected}
                     onClick={() => setColourName(c.name)}
                     className={cn(
-                      "relative flex aspect-square items-center justify-center rounded-full transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple",
+                      "relative flex aspect-square items-center justify-center rounded-full transition-transform hover:scale-110 focus:outline-none ",
                       selected && "scale-105"
                     )}
                   >
@@ -1820,7 +1914,7 @@ export function DesignerClient(props: Props) {
                 re-homes it on its own. */}
             {activeView !== null && displayViewSpots.length > 1 && (
               <div className="mt-3">
-                <div className="text-[13px] font-medium text-dream-muted lg:text-[14px]">Print location</div>
+                <div className="text-[14px] font-medium text-dream-muted">Print location</div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {displayViewSpots.map((pa) => {
                     const selected = pa.id === activeSpot?.id;
@@ -1856,16 +1950,16 @@ export function DesignerClient(props: Props) {
 
             <div className="space-y-4 max-lg:mt-0 lg:mt-3">
               {tool === "upload" && (
-                <div className="rounded-2xl bg-dream-cream/60 p-4">
+                <div>
                 <>
-                  <h3 className="font-display text-[14px] font-bold text-dream-ink lg:text-base">Upload artwork</h3>
+                  <h3 className="hidden font-display text-base font-bold text-dream-ink lg:block">Upload artwork</h3>
                   <button
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploadBusy}
-                    className="mt-3 flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-dream-line-strong px-3 py-7 text-center transition-colors hover:border-dream-purple hover:bg-white/70 disabled:cursor-wait disabled:opacity-70 disabled:hover:border-dream-line-strong disabled:hover:bg-transparent"
+                    className="mt-3 max-lg:mt-1 flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-dream-line-strong px-3 py-7 text-center transition-colors hover:border-dream-purple hover:bg-white/70 disabled:cursor-wait disabled:opacity-70 disabled:hover:border-dream-line-strong disabled:hover:bg-transparent"
                   >
                     <Image src="/designer/upload.svg" alt="" width={26} height={26} className="h-6 w-auto" />
-                    <span className="text-[15px] lg:text-sm font-bold text-dream-ink">
+                    <span className="text-[14px] sm:text-[15px] lg:text-sm font-bold text-dream-ink">
                       {uploadBusy ? "Reading your file…" : "Drop a file or click to browse"}
                     </span>
                     <span className="text-[14px] text-dream-faint">PNG, SVG, JPG, PDF up to 50 MB</span>
@@ -1882,9 +1976,6 @@ export function DesignerClient(props: Props) {
                       {uploadMsg.text}
                     </p>
                   )}
-                  <p className="mt-3 text-[14px] leading-relaxed text-dream-muted">
-                    Not print-ready? We&apos;ll touch up your art, free.
-                  </p>
                   {activeSpot?.maxWidthIn && activeSpot?.maxHeightIn ? (
                     <p className="mt-2 text-[14px] leading-relaxed text-dream-muted">
                       {activeSpot.name} prints up to {activeSpot.maxWidthIn} × {activeSpot.maxHeightIn} in.
@@ -1896,17 +1987,20 @@ export function DesignerClient(props: Props) {
               )}
 
               {tool === "text" && (
-                <div className="rounded-2xl bg-dream-cream/60 p-4">
+                <div>
                 <>
-                  <h3 className="font-display text-[14px] font-bold text-dream-ink lg:text-base">Add text</h3>
+                  <h3 className="hidden font-display text-base font-bold text-dream-ink lg:block">Add text</h3>
                   <button
                     onClick={addText}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dream-line bg-white px-3 py-3 text-[15px] lg:text-sm font-semibold text-dream-ink transition-colors hover:border-dream-purple"
+                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dream-line bg-white px-3 py-3 text-[14px] sm:text-[15px] lg:text-sm font-semibold text-dream-ink transition-colors hover:border-dream-purple"
                   >
                     <Image src="/designer/tool-text.svg" alt="" width={16} height={16} className="h-4 w-auto" />
                     Add a text box
                   </button>
-                  <div className="mt-3 text-[13px] font-medium text-dream-muted lg:text-[14px]">Font</div>
+                  {/* Up top, not last: below the swatches it fell under the fold
+                      of the phone sheet and nobody saw there was a choice. */}
+                  {methodPicker}
+                  <div className="mt-4 text-[14px] font-medium text-dream-muted">Font</div>
                   {/* Collapsed dropdown, tap to expand a previewed list. Each row
                       renders its own label in its own face so the customer sees
                       what they're picking. Expands inline; the panel scrolls. */}
@@ -1990,7 +2084,7 @@ export function DesignerClient(props: Props) {
                   <div className="mt-3 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
                     {/* Font size: stepper + editable number */}
                     <div>
-                      <div className="text-[13px] font-medium text-dream-muted lg:text-[14px]">Size</div>
+                      <div className="text-[14px] font-medium text-dream-muted">Size</div>
                       <div className="mt-2 flex items-center overflow-hidden rounded-lg border border-dream-line bg-white">
                         <button
                           type="button"
@@ -2007,7 +2101,7 @@ export function DesignerClient(props: Props) {
                           value={fontSize}
                           onChange={(e) => applyFontSize(Number(e.target.value) || fontSize)}
                           aria-label="Font size"
-                          className="h-9 w-full min-w-0 border-x border-dream-line text-center text-[15px] lg:text-sm font-semibold text-dream-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          className="h-9 w-full min-w-0 border-x border-dream-line text-center text-[14px] sm:text-[15px] lg:text-sm font-semibold text-dream-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
                         <button
                           type="button"
@@ -2021,7 +2115,7 @@ export function DesignerClient(props: Props) {
                     </div>
                     {/* Alignment: left / center / right */}
                     <div>
-                      <div className="text-[13px] font-medium text-dream-muted lg:text-[14px]">Align</div>
+                      <div className="text-[14px] font-medium text-dream-muted">Align</div>
                       <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-dream-line bg-white p-1">
                         {(["left", "center", "right"] as const).map((a) => (
                           <button
@@ -2043,7 +2137,7 @@ export function DesignerClient(props: Props) {
                     </div>
                   </div>
 
-                  <div className="mt-3 text-[13px] font-medium text-dream-muted lg:text-[14px]">Text colour</div>
+                  <div className="mt-3 text-[14px] font-medium text-dream-muted">Text colour</div>
                   <div className="mt-2 grid grid-cols-8 gap-1.5">
                     {TEXT_COLORS.map((hex) => {
                       const selected = textColor.toLowerCase() === hex;
@@ -2081,16 +2175,14 @@ export function DesignerClient(props: Props) {
                       />
                     </label>
                   </div>
-
-                  {methodPicker}
                 </>
                 </div>
               )}
 
               {tool === "clipart" && (
-                <div className="rounded-2xl bg-dream-cream/60 p-4">
+                <div>
                 <>
-                  <h3 className="font-display text-[14px] font-bold text-dream-ink lg:text-base">Clip art</h3>
+                  <h3 className="hidden font-display text-base font-bold text-dream-ink lg:block">Clip art</h3>
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     {CLIPART.map((c) => (
                       <button
@@ -2108,7 +2200,7 @@ export function DesignerClient(props: Props) {
               )}
 
               {tool === "notes" && (
-                <NoteCard value={customerNote} onChange={setCustomerNote} textareaRef={noteRef} />
+                <NoteCard value={customerNote} onChange={setCustomerNote} textareaRef={noteRef} hideTitleOnPhone />
               )}
             </div>
               </>
@@ -2117,7 +2209,9 @@ export function DesignerClient(props: Props) {
             {/* Placements the online designer can't cover (tags, inside labels,
                 and sleeves on products without a sleeve area) are handed off to a
                 real person instead of faking a mockup. When sleeves ARE live the
-                copy narrows to the truly custom asks. */}
+                copy narrows to the truly custom asks. Hidden on Notes, where
+                its "Leave a note" link would point at the open tab. */}
+            {tool !== "notes" && (
             <div className="mt-5 rounded-2xl border border-dream-line bg-dream-cream/50 p-4">
               <h3 className="font-display text-[14px] lg:text-sm font-bold text-dream-ink">
                 Want it {sleeveEnabled ? "somewhere custom" : "on the sleeve or somewhere else"}?
@@ -2132,9 +2226,9 @@ export function DesignerClient(props: Props) {
                 className="mt-3 inline-flex items-center gap-1.5 font-display text-[14px] font-bold text-dream-purple transition-transform hover:-translate-y-0.5"
               >
                 Leave a note
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
               </button>
             </div>
+            )}
 
             <input
               ref={fileInputRef}
@@ -2161,13 +2255,13 @@ export function DesignerClient(props: Props) {
             </span>
             <div className="pointer-events-auto flex items-center gap-2">
               <div className={cn(GLASS, "inline-flex items-center gap-0.5 p-1")}>
-                <IconBtn label="Zoom out" disabled={zoomIdx <= 0} onClick={() => setZoom(ZOOM_STEPS[Math.max(0, zoomIdx - 1)])}>
+                <IconBtn label="Zoom out" disabled={zoomIdx <= 0} onClick={() => changeZoom(ZOOM_STEPS[Math.max(0, zoomIdx - 1)])}>
                   <MinusIcon />
                 </IconBtn>
-                <button onClick={() => setZoom(1)} className="h-8 min-w-[3rem] rounded-full px-2 text-[14px] font-semibold text-dream-muted hover:text-dream-ink">
+                <button onClick={() => changeZoom(1)} className="h-8 min-w-[3rem] rounded-full px-2 text-[14px] font-semibold text-dream-muted hover:text-dream-ink">
                   {Math.round(zoom * 100)}%
                 </button>
-                <IconBtn label="Zoom in" disabled={zoomIdx >= ZOOM_STEPS.length - 1} onClick={() => setZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, zoomIdx + 1)])}>
+                <IconBtn label="Zoom in" disabled={zoomIdx >= ZOOM_STEPS.length - 1} onClick={() => changeZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, zoomIdx + 1)])}>
                   <PlusIcon />
                 </IconBtn>
               </div>
@@ -2275,14 +2369,14 @@ export function DesignerClient(props: Props) {
               label={`${Math.round(zoom * 100)}%`}
               srLabel={`Zoom in, currently ${Math.round(zoom * 100)} percent`}
               disabled={zoomIdx >= ZOOM_STEPS.length - 1}
-              onClick={() => setZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, zoomIdx + 1)])}
+              onClick={() => changeZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, zoomIdx + 1)])}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v6M8 11h6" /></svg>
             </MobileChip>
             <MobileChip
               label="Zoom out"
               disabled={zoomIdx <= 0}
-              onClick={() => setZoom(ZOOM_STEPS[Math.max(0, zoomIdx - 1)])}
+              onClick={() => changeZoom(ZOOM_STEPS[Math.max(0, zoomIdx - 1)])}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M8 11h6" /></svg>
             </MobileChip>
@@ -2296,7 +2390,7 @@ export function DesignerClient(props: Props) {
             <div
               key={emptyNudge}
               className={cn(
-                "pointer-events-none absolute bottom-[3.25rem] right-2.5 z-20 max-w-[calc(100%-1.25rem)] rounded-lg px-2.5 py-1.5 text-[12px] font-medium leading-snug shadow-[0_2px_0_0_rgba(27,20,88,0.08)] ring-1 backdrop-blur-md lg:hidden",
+                "pointer-events-none absolute bottom-[3.25rem] right-2.5 z-20 max-w-[calc(100%-1.25rem)] rounded-lg px-2.5 py-1.5 text-[12px] font-medium leading-snug ring-1 backdrop-blur-md lg:hidden",
                 emptyNudge > 0
                   ? "animate-[empty-nudge_0.45s_ease-out] bg-dream-danger-soft text-dream-danger ring-dream-danger/20"
                   : "bg-white/85 text-dream-ink ring-dream-ink/[0.06]"
@@ -2316,7 +2410,9 @@ export function DesignerClient(props: Props) {
             aria-disabled={decoratedSpots.length === 0}
             className={cn(
               "absolute bottom-3 right-2.5 z-20 inline-flex min-h-[2.25rem] items-center rounded-full px-4 font-display text-[13px] font-bold text-white transition-transform active:translate-y-px lg:hidden",
-              decoratedSpots.length === 0 ? "bg-dream-purple/45" : "bg-dream-purple"
+              decoratedSpots.length === 0 ? "bg-dream-purple/45" : "bg-dream-purple",
+              // The editing sheet sits over this corner while art is selected.
+              selection && !(sheetOpen && leftOpen) && "hidden"
             )}
           >
             Continue
@@ -2327,12 +2423,12 @@ export function DesignerClient(props: Props) {
           <div
             ref={stageAreaRef}
             onMouseDown={clearActive}
-            className="flex min-h-0 flex-1 overflow-auto p-4 pt-16 pb-20 max-lg:pt-24 max-lg:pb-6"
+            className="flex min-h-0 flex-1 overflow-auto p-4 pt-16 pb-20 max-lg:py-16"
           >
             {/* m-auto (not justify/items-center) so overflowing content stays
                 reachable by scrolling; centered margins collapse to 0 when the
                 canvases outgrow the stage instead of clipping the leading edge. */}
-            <div className="m-auto flex max-w-full flex-wrap items-center justify-center gap-5">
+            <div className={cn("m-auto flex items-center justify-center gap-5", viewMode === "single" ? "w-max" : "max-w-full flex-wrap")}>
             {views.map((v) => {
               const isActive = viewMode === "both" && views.length > 1 && v === activeView;
               const loading = !loadedViews.has(v);
@@ -2368,7 +2464,7 @@ export function DesignerClient(props: Props) {
                   )}
                   <ScaledBox scale={zoom} maxWidth={stageMaxW}>
                   <div
-                    className={cn("relative w-fit rounded-2xl bg-white ring-1 ring-dream-ink/[0.05] p-2 sm:p-2.5", isActive && "ring-2 ring-dream-purple")}
+                    className={cn("relative w-fit rounded-2xl bg-white p-2 sm:p-2.5", isActive && "ring-2 ring-dream-purple")}
                   >
                     <div className="mx-auto w-fit">
                       <DesignCanvas
@@ -2387,6 +2483,9 @@ export function DesignerClient(props: Props) {
                           // finishes loading; both paths are idempotent.
                           loadInitialScene(v);
                           onCanvasChange(v);
+                          if (recolouring.current.delete(v) && recolouring.current.size === 0) {
+                            setPreviews(takeMockups());
+                          }
                         }}
                       />
                     </div>
@@ -2434,7 +2533,6 @@ export function DesignerClient(props: Props) {
                           className="mt-0.5 inline-flex items-center gap-1 font-display text-[14px] font-bold text-dream-purple transition-transform hover:-translate-y-0.5"
                         >
                           Leave a note
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                         </button>
                       </div>
                     )}
@@ -2501,7 +2599,7 @@ export function DesignerClient(props: Props) {
               stage: on a short desktop window a full-height centre put it over
               those controls. If the band is shorter than the rail, it scrolls. */}
           {selection && (
-            <div className="pointer-events-none absolute inset-x-2 bottom-20 z-10 flex justify-center sm:inset-x-auto sm:inset-y-0 sm:bottom-auto sm:right-[max(0.75rem,calc(50%-50rem))] sm:items-center sm:justify-start lg:inset-y-auto lg:bottom-4 lg:top-16">
+            <div className="max-lg:hidden pointer-events-none absolute inset-x-2 bottom-20 z-10 flex justify-center sm:inset-x-auto sm:inset-y-0 sm:bottom-auto sm:right-[max(0.75rem,calc(50%-50rem))] sm:items-center sm:justify-start lg:inset-y-auto lg:bottom-4 lg:top-16">
               <div className={cn(GLASS, "no-scrollbar pointer-events-auto flex max-w-full flex-row items-center overflow-x-auto p-1.5 sm:w-48 sm:flex-col sm:items-stretch lg:max-h-full lg:overflow-y-auto sm:overflow-visible")}>
                 <RailBtn label="Duplicate" onClick={duplicate}><DuplicateIcon /></RailBtn>
                 <RailBtn label="Flip horizontal" onClick={() => flip("h")}><FlipHIcon /></RailBtn>
@@ -2535,6 +2633,43 @@ export function DesignerClient(props: Props) {
           )}
         </main>
         </div>
+
+        {phase === "design" && selection && !(sheetOpen && leftOpen) && (
+          <MobileEditTools
+            actions={{
+              rotate: rotateArt,
+              duplicate,
+              center: centerArt,
+              forward: () => layer("forward"),
+              backward: () => layer("back"),
+              remove: deleteActive,
+              done: clearActive,
+              isText: selection.isText,
+              fontSize,
+              beginChange: () => snapshot(selection.view),
+              setFontSize: (n) => {
+                setFontSize(n);
+                canvasRefs.current[selection.view]?.setActiveFontSize(n);
+              },
+              textAlign,
+              // Line alignment alone does nothing visible to one line of text,
+              // so on the phone it also moves the text within the print box.
+              alignText: (align) => {
+                applyTextAlign(align);
+                canvasRefs.current[selection.view]?.alignActiveInPrintArea(align);
+                onCanvasChange(selection.view);
+              },
+              editFont: () => {
+                setTool("text");
+                setLeftOpen(true);
+                setSheetOpen(true);
+              },
+              textColor,
+              textColours: TEXT_COLORS,
+              setTextColor: applyTextColor,
+            }}
+          />
+        )}
 
         {/* Tool tabs, pinned to the bottom of the editor on phones (the mock's
             bottom bar). A tab opens its panel as the sheet above; tapping the
@@ -2581,10 +2716,13 @@ export function DesignerClient(props: Props) {
                         alt=""
                         width={20}
                         height={20}
-                        className={cn("h-[18px] w-auto transition-opacity", on ? "opacity-100" : "opacity-55")}
+                        // The drawn icons fill their whole box and the line ones do
+                        // not, so they are sized apart to look the same height.
+                        className={cn("h-[15px] w-auto transition-opacity", t.id === "text" && "translate-y-[2px]")}
+                        style={{ opacity: on ? 1 : 0.65 }}
                       />
                     ) : (
-                      <span className={cn("transition-opacity", on ? "opacity-100" : "opacity-55")}>{t.node}</span>
+                      <span className="transition-opacity" style={{ color: TOOL_ICON, opacity: on ? 1 : 0.65 }}>{t.node}</span>
                     )}
                   </span>
                   <span className="text-[11px] font-medium leading-[1.15]">{t.label}</span>
@@ -2622,7 +2760,7 @@ export function DesignerClient(props: Props) {
         {/* Review screen, scrollable content above a sticky checkout bar */}
         {phase === "review" && (
           <div className="flex min-h-0 flex-1 flex-col bg-white">
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex-1 lg:min-h-0 lg:overflow-y-auto">
             {/* Progress, full-width above the two columns so the customer knows
                 where they are and that payment comes only after they approve. */}
             <div className="border-b border-dream-line bg-dream-cream/60">
@@ -2688,13 +2826,15 @@ export function DesignerClient(props: Props) {
                     "Colours" reads as thread (embroidery) or ink (print). */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <div className="font-display text-[15px] font-bold text-dream-ink">What we&apos;re printing</div>
+                    <div className="font-display text-[16px] font-bold text-dream-ink">What we&apos;re printing</div>
                     {/* Plain count, no pill: it is a caption on the heading
                         beside it, not a status to badge. */}
-                    <span className="text-[13px] font-semibold text-dream-purple">
+                    <span className="text-[14px] font-semibold text-dream-purple">
                       {decoratedSpots.length} {decoratedSpots.length === 1 ? "location" : "locations"}
                     </span>
                   </div>
+                  {/* Last chance to switch: the price below follows. */}
+                  {priceableMethods.length > 1 && <div className="[&>div:first-child]:mt-0">{methodPicker}</div>}
                   <div className="overflow-hidden rounded-2xl border border-dream-line">
                     <div className="hidden grid-cols-[0.9fr_0.9fr_1.1fr_auto] items-center gap-x-3 bg-dream-cream px-4 py-2 text-[13px] font-medium text-dream-muted sm:grid">
                       <span>Location</span>
@@ -2742,7 +2882,7 @@ export function DesignerClient(props: Props) {
                           // up with the container's own top edge.
                           rowIdx === 0 && "max-sm:border-t-0",
                           interactive &&
-                            "cursor-pointer transition-colors hover:bg-dream-cream/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-dream-purple/40",
+                            "cursor-pointer transition-colors hover:bg-dream-cream/60 focus:outline-none ",
                           isActivePreview && "bg-dream-lavender-mist",
                         )}
                       >
@@ -2789,31 +2929,57 @@ export function DesignerClient(props: Props) {
                   </div>
                 </div>
 
-                <hr className="my-8 border-dream-line" />
                 {/* Colours & sizes, one block per garment colourway. Same artwork,
                     different shirt colours; each colour is priced on its own qty. */}
-                <div className="space-y-4">
+                <div className="mt-8 space-y-4">
                   <div>
-                    <div className="font-display text-[15px] font-bold text-dream-ink">Colours &amp; sizes</div>
+                    <div className="font-display text-[16px] font-bold text-dream-ink">Colours &amp; sizes</div>
                     <p className="mt-1.5 text-sm leading-relaxed text-dream-muted">
-                      How many of each size? Need another shirt colour? Add one below.
-                      {hasMinimum(minQty) && <> Our minimum order is {minQty} pieces (all colours combined).</>}
+                      {hasMinimum(minQty) ? `Enter your sizes. ${minQty} pieces minimum.` : "Enter your sizes."}
                     </p>
                   </div>
 
+                  {/* The colours as tabs, one size run at a time. overflow-y is
+                      pinned: sideways scroll alone lets it drift vertically. */}
+                    <div className="no-scrollbar -mx-4 flex gap-5 overflow-x-auto overflow-y-hidden border-b border-dream-line px-4 sm:mx-0 sm:px-0">
+                      {[{ name: colourName, hex: colour?.hex ?? null }, ...extraColorways.map((c) => ({ name: c.colourName, hex: props.colours.find((k) => k.name === c.colourName)?.hex ?? null }))].map((c, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          aria-pressed={i === cwOn}
+                          onClick={() => setCwTab(i)}
+                          className={cn("flex shrink-0 items-center gap-2 border-b-2 py-3 text-[14px] sm:text-[15px] font-semibold", i === cwOn ? "border-dream-purple text-dream-ink" : "border-transparent text-dream-muted")}
+                        >
+                          <span className="h-5 w-5 rounded-full border border-dream-line" style={swatchStyle(c)} />
+                          {c.name}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addColorway();
+                          setCwTab(extraColorways.length + 1);
+                        }}
+                        className="shrink-0 border-b-2 border-transparent py-3 text-[14px] sm:text-[15px] font-semibold text-dream-purple"
+                      >
+                        + Add colour
+                      </button>
+                    </div>
+
+                  {cwOn === 0 && (
                   <ColorwayBlock
-                    hex={colour?.hex ?? null}
                     name={colourName}
+                    colours={props.colours}
+                    onColour={recolourOnReview}
                     sizes={props.sizes}
                     sizeQty={sizeQty}
                     onSize={(size, val) => setSizeQty((q) => ({ ...q, [size]: val }))}
-                    pricing={pricedColorways[0]}
                   />
+                  )}
 
-                  {extraColorways.map((cw, i) => (
+                  {extraColorways.map((cw, i) => cwOn !== i + 1 ? null : (
                     <ColorwayBlock
                       key={cw.id}
-                      hex={props.colours.find((c) => c.name === cw.colourName)?.hex ?? null}
                       name={cw.colourName}
                       colours={props.colours}
                       onColour={(name) => setColorwayColour(cw.id, name)}
@@ -2821,18 +2987,9 @@ export function DesignerClient(props: Props) {
                       sizes={props.sizes}
                       sizeQty={cw.sizeQty}
                       onSize={(size, val) => setColorwaySize(cw.id, size, val)}
-                      pricing={pricedColorways[i + 1]}
                     />
                   ))}
 
-                  <button
-                    type="button"
-                    onClick={addColorway}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-dream-purple/50 px-4 py-3 font-display text-sm font-bold text-dream-purple transition-colors hover:bg-dream-lavender-soft"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
-                    Add another colour
-                  </button>
                 </div>
 
                 {/* Estimate, same grounded price box as the product page's
@@ -2844,10 +3001,10 @@ export function DesignerClient(props: Props) {
                       quantity column's LAST line ("N more needed" when shown,
                       else "N units"). */}
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
-                    <p className="col-start-1 row-start-1 mb-1.5 text-[13px] font-semibold text-dream-purple-dark/70 sm:text-[14px]">Your price</p>
-                    <p className="col-start-2 row-start-1 mb-1.5 text-right text-[13px] font-semibold text-dream-purple-dark/70 sm:text-[14px]">Quantity</p>
+                    <p className="col-start-1 row-start-1 mb-1.5 text-[14px] font-semibold text-dream-purple-dark/70">Your price</p>
+                    <p className="col-start-2 row-start-1 mb-1.5 text-right text-[14px] font-semibold text-dream-purple-dark/70">Quantity</p>
                     <div className="col-start-1 row-span-2 row-start-2 self-end">
-                      <p className="font-display text-3xl font-extrabold leading-none text-dream-purple-dark">
+                      <p className="font-display text-2xl font-extrabold leading-none sm:text-3xl text-dream-purple-dark">
                         {formatCAD(breakdown.unitPrice)}
                         <span className="ml-1 text-sm font-semibold text-dream-purple-dark/60">/unit</span>
                       </p>
@@ -2871,13 +3028,9 @@ export function DesignerClient(props: Props) {
                       "N more needed"; the price-break upsell waits until the
                       order is actually placeable. */}
                   {nextTier && !isUnderMinimum(quantity, minQty) && (
-                    <div className="mt-3 flex items-center gap-2.5">
-                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-dream-sun px-2.5 py-1 font-display text-[14px] font-extrabold text-dream-ink">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.3-8.3a1 1 0 0 0 0-1.4L12 2Z" /><path d="M6.5 6.5h.01" /></svg>
-                        Save {nextTier.pct}%
-                      </span>
-                      <span className="text-[14px] font-medium text-dream-ink">when you order {quantity + nextTier.add} or more</span>
-                    </div>
+                    <p className="mt-3 text-[14px] text-dream-ink">
+                      Order {quantity + nextTier.add} or more to save another {nextTier.pct}%
+                    </p>
                   )}
                   {/* Running subtotal + what's still to come, so the per-unit
                       figure above isn't mistaken for the out-the-door price.
@@ -2887,27 +3040,24 @@ export function DesignerClient(props: Props) {
                     <span className="text-[14px] font-semibold text-dream-ink">Estimated subtotal</span>
                     <span className="font-display text-base font-bold text-dream-ink">{formatCAD(breakdown.subtotal)}</span>
                   </div>
-                  <p className="mt-1.5 text-[13px] leading-snug text-dream-muted">
+                  <p className="mt-1.5 text-[12px] leading-snug text-dream-muted sm:text-[13px]">
                     Free shipping. Tax and rush added at checkout. Final price confirmed on your proof.
                   </p>
                 </div>
 
                 {/* When it will be ready, by the rule the order page shows
                     (lib/orders/turnaround.ts), so the two never disagree. */}
-                <div className="mt-6 flex items-start gap-4 rounded-2xl border border-dream-line bg-white px-5 py-5">
-                  <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center text-dream-purple">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 7h11v8H3zM14 10h4l3 3v2h-7zM7 19a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 7 19ZM17.5 19a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2Z" /></svg>
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-dream-muted">Estimated ready</p>
-                    <p className="mt-1 font-display text-lg font-bold leading-tight text-dream-ink">
-                      {fmtDaysRange(props.standardTurnaround)} after approval and payment
-                    </p>
-                    <p className="mt-2 text-[14px] leading-relaxed text-dream-muted">
-                      Your proof comes in about 1 business day. Approve and pay right away and it&apos;s ready{" "}
-                      {fmtReadyDay(readyEstimate.from)} to {fmtReadyDay(readyEstimate.to)}.
-                    </p>
-                  </div>
+                {/* Laid out like the price box above, in white so the price stays the one tinted box. */}
+                <div className="mt-4 rounded-2xl border border-dream-line bg-white px-5 py-4.5">
+                  <p className="text-[14px] text-dream-muted">Estimated ready</p>
+                  <p className="mt-1.5 font-display text-[20px] sm:text-[22px] font-extrabold leading-tight text-dream-purple">
+                      {fmtReadyDay(readyEstimate.from, { weekday: false })} to{" "}
+                      {/* "Dec 23 to 29", naming the month twice only when it changes. */}
+                      {readyEstimate.from.slice(0, 7) === readyEstimate.to.slice(0, 7)
+                        ? Number(readyEstimate.to.slice(8, 10))
+                        : fmtReadyDay(readyEstimate.to, { weekday: false })}
+                  </p>
+                  <p className="mt-1.5 text-[12px] text-dream-muted sm:text-[13px]">When you approve and pay right away</p>
                 </div>
 
                 {/* Rush is asked for at checkout, not here: it applies to the
@@ -2916,14 +3066,14 @@ export function DesignerClient(props: Props) {
 
                 {/* The customer's note, shown here too so they can see it is
                     attached to what they're about to send. */}
-                <NoteCard value={customerNote} onChange={setCustomerNote} className="mt-6 bg-white" />
+                <NoteCard value={customerNote} onChange={setCustomerNote} className="mt-8" />
 
                 {/* Reassurance, the risk-reducers a first-time custom buyer
                     weighs right at the decision point. "Pay after approval" is
                     intentionally NOT repeated here (the stepper + CTA carry it). */}
                 <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-3 rounded-2xl bg-dream-cream/60 px-4 py-3.5">
                   {REASSURANCES.map((label) => (
-                    <div key={label} className="flex items-center gap-2 whitespace-nowrap text-[13px] font-medium text-dream-ink">
+                    <div key={label} className="flex items-center gap-2 whitespace-nowrap text-[12px] font-medium text-dream-ink sm:text-[13px]">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-dream-success" aria-hidden>
                         <path d="M5 12.5 9.5 17 19 7" />
                       </svg>
@@ -2945,7 +3095,7 @@ export function DesignerClient(props: Props) {
 
             {/* Sticky checkout bar, pinned to the bottom of the viewport so the
                 CTA is always reachable while the form above scrolls. */}
-            <div className="shrink-0 border-t border-dream-line bg-white px-4 py-3 sm:px-6">
+            <div className="sticky bottom-0 z-20 shrink-0 border-t border-dream-line bg-white px-4 py-3 sm:px-6 lg:static">
               <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-end sm:gap-4">
                 {anyOutOfBounds && !error && (
                   // dream-warn on a 20% sun wash is two pale yellows on top of
@@ -2958,7 +3108,7 @@ export function DesignerClient(props: Props) {
                     Some art sits outside the print lines. We&apos;ll double-check it before printing.
                   </p>
                 )}
-                <p className={cn("min-w-0 text-sm max-sm:text-balance max-sm:text-center max-sm:text-[13px] sm:text-right", error ? "font-medium text-dream-danger" : quantity < qtyFloor(minQty) ? "text-dream-muted" : "text-dream-faint")}>
+                <p className={cn("min-w-0 text-sm max-sm:text-balance max-sm:text-center max-sm:text-[12px] sm:text-right", error ? "font-medium text-dream-danger" : quantity < qtyFloor(minQty) ? "text-dream-muted" : "text-dream-faint")}>
                   {error ??
                     (quantity < 1
                       ? `Enter your sizes to continue.${hasMinimum(minQty) ? ` Our minimum order is ${minQty} pieces.` : ""}`
@@ -3109,17 +3259,20 @@ function NoteCard({
   onChange,
   textareaRef,
   className,
+  hideTitleOnPhone,
 }: {
   value: string;
   onChange: (v: string) => void;
   textareaRef?: React.Ref<HTMLTextAreaElement>;
   className?: string;
+  /** The phone sheet already titles itself. */
+  hideTitleOnPhone?: boolean;
 }) {
   return (
-    <div className={cn("rounded-2xl bg-dream-cream/60 p-4", className)}>
-      <h3 className="font-display text-[14px] font-bold text-dream-ink lg:text-base">Leave a note</h3>
+    <div className={className}>
+      <h3 className={cn("font-display text-base font-bold text-dream-ink", hideTitleOnPhone && "max-lg:hidden")}>Leave a note</h3>
       <p className="mt-1.5 text-[14px] leading-relaxed text-dream-muted lg:text-[14px]">
-        Have some notes about this order? Leave us a note and we&apos;ll do our best to accommodate your request.
+        Anything we should know about your order?
       </p>
       <textarea
         ref={textareaRef}
@@ -3127,10 +3280,9 @@ function NoteCard({
         onChange={(e) => onChange(e.target.value)}
         rows={5}
         maxLength={2000}
-        placeholder="Print size, exact placement, a deadline, anything we should know…"
+        placeholder="Print size, placement, a deadline…"
         className="mt-3 w-full resize-y rounded-xl border border-dream-line bg-white px-3 py-2.5 text-base leading-relaxed text-dream-ink outline-none transition-colors placeholder:text-[14px] placeholder:text-dream-faint focus:border-dream-purple lg:text-sm"
       />
-      <p className="mt-2 text-[14px] text-dream-faint lg:text-[14px]">Saved with your design and sent to our team with your order.</p>
     </div>
   );
 }
@@ -3216,7 +3368,7 @@ function ReviewStepper({ className, onBack }: { className?: string; onBack?: () 
                 type="button"
                 onClick={onBack}
                 title="Back to designing"
-                className="group flex items-center gap-2.5 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple focus-visible:ring-offset-2"
+                className="group flex items-center gap-2.5 rounded-full focus:outline-none"
               >
                 {Marker}
               </button>
@@ -3235,7 +3387,6 @@ function ReviewStepper({ className, onBack }: { className?: string; onBack?: () 
 /** One garment colourway on the review screen: a colour (static for the primary,
  *  a picker for added ones) + a per-size grid + that colour's running subtotal. */
 function ColorwayBlock({
-  hex,
   name,
   colours,
   onColour,
@@ -3243,9 +3394,7 @@ function ColorwayBlock({
   sizes,
   sizeQty,
   onSize,
-  pricing,
 }: {
-  hex: string | null;
   name: string;
   colours?: ProductColourJson[];
   onColour?: (name: string) => void;
@@ -3253,20 +3402,13 @@ function ColorwayBlock({
   sizes: { name: string; inStock: boolean }[];
   sizeQty: Record<string, number>;
   onSize: (size: string, val: number) => void;
-  pricing?: { quantity: number; unitPrice: number; lineTotal: number };
 }) {
   return (
-    <div className="rounded-2xl border border-dream-line p-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="py-2">
+      {onColour && (
+      <div className="flex min-h-9 items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {onColour ? (
-            <ColourSelect value={name} hex={hex} colours={colours ?? []} onChange={onColour} />
-          ) : (
-            <>
-              <span className="h-6 w-6 shrink-0 rounded-full border border-dream-line" style={swatchStyle({ name, hex })} />
-              <span className="truncate text-sm font-semibold text-dream-ink">{name}</span>
-            </>
-          )}
+          <ColourSelect value={name} colours={colours ?? []} onChange={onColour} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {onRemove && (
@@ -3281,12 +3423,13 @@ function ColorwayBlock({
           )}
         </div>
       </div>
+      )}
       {/* Sizes laid out in a single row, label on top, number box below, so
           the whole size run reads and fills at a glance. On phones the row is
           a 4-up grid that WRAPS (S M L XL, then 2XL 3XL 4XL) instead of
           scrolling sideways, which hid the last sizes. A lone size keeps the
           full-width flex box at every width. */}
-      <div className={cn("mt-4 gap-2 pb-1", sizes.length === 1 ? "flex" : "grid grid-cols-4 sm:flex sm:overflow-x-auto")}>
+      <div className={cn("mt-3 gap-2", sizes.length === 1 ? "flex" : "grid grid-cols-4 gap-y-4 sm:flex sm:overflow-x-auto")}>
         {sizes.map((s) => {
           const v = sizeQty[s.name] ?? 0;
           const active = v > 0;
@@ -3300,11 +3443,8 @@ function ColorwayBlock({
               <span className="font-display text-[14px] font-bold text-dream-ink">{s.name}</span>
               <div
                 className={cn(
-                  "flex w-full min-w-0 items-center rounded-lg border bg-white transition",
-                  // Phones: the 4-up grid column is wider than a 2-digit
-                  // count needs, so cap the box and let it centre.
-                  !solo && "max-sm:max-w-[3.75rem]",
-                  active ? "border-dream-purple" : "border-dream-ink/20 focus-within:border-dream-purple",
+                  "flex w-full min-w-0 items-center rounded-lg border bg-white transition-colors",
+                  active ? "border-dream-purple" : "border-dream-line-strong focus-within:border-dream-purple",
                 )}
               >
                 {solo && (
@@ -3325,7 +3465,7 @@ function ColorwayBlock({
                   value={v || ""}
                   placeholder="0"
                   onChange={(e) => set(Number(e.target.value.replace(/[^0-9]/g, "")) || 0)}
-                  className="w-full min-w-0 bg-transparent px-1 py-2.5 text-center text-base font-semibold text-dream-ink outline-none placeholder:text-dream-ink/30"
+                  className="h-11 w-full min-w-0 appearance-none rounded-lg bg-transparent px-1 text-center text-base font-semibold text-dream-ink outline-none placeholder:text-dream-ink/30"
                 />
                 {solo && (
                   <button
@@ -3342,18 +3482,6 @@ function ColorwayBlock({
           );
         })}
       </div>
-      {/* Per-colour price math, spelled out: qty x unit = line total. */}
-      {pricing && pricing.quantity > 0 && (
-        <div className="mt-4 flex items-center justify-between rounded-xl bg-dream-cream px-4 py-3 text-sm">
-          <span className="text-dream-ink-soft">
-            <span className="font-bold text-dream-ink">{pricing.quantity}</span>
-            {" "}{pricing.quantity === 1 ? "piece" : "pieces"}
-            {" "}<span className="text-dream-faint">×</span>{" "}
-            <span className="font-semibold text-dream-ink">{formatCAD(pricing.unitPrice)}</span> each
-          </span>
-          <span className="font-display text-base font-extrabold text-dream-purple">{formatCAD(pricing.lineTotal)}</span>
-        </div>
-      )}
     </div>
   );
 }
@@ -3364,12 +3492,10 @@ function ColorwayBlock({
  *  OS list. Closes on outside-click / Escape / selection. */
 function ColourSelect({
   value,
-  hex,
   colours,
   onChange,
 }: {
   value: string;
-  hex: string | null;
   colours: ProductColourJson[];
   onChange: (name: string) => void;
 }) {
@@ -3427,16 +3553,13 @@ function ColourSelect({
         onClick={toggle}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="Garment colour"
-        className={cn(
-          "flex w-full items-center gap-2 rounded-lg border bg-white py-1.5 pl-2.5 pr-8 text-left transition-colors",
-          open ? "border-dream-purple ring-2 ring-dream-purple/25" : "border-dream-line hover:border-dream-line-strong",
-        )}
+        aria-label={`Change colour, now ${value}`}
+        className="flex min-h-9 items-center gap-1.5 text-sm font-semibold text-dream-purple"
       >
-        <span className="h-5 w-5 shrink-0 rounded-full border border-dream-line" style={swatchStyle({ name: value, hex })} />
-        <span className="truncate text-sm font-semibold text-dream-ink">{value}</span>
+        {/* The tab above already names the colour, so this only offers the change. */}
+        Change colour
         <svg
-          className={cn("pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-dream-muted transition-transform", open && "rotate-180")}
+          className={cn("transition-transform", open && "rotate-180")}
           width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden
         >
           <path d="M6 9l6 6 6-6" />
@@ -3532,16 +3655,24 @@ function ScaledBox({
     const el = innerRef.current;
     if (!el) return;
     // offsetWidth/Height are layout sizes, unaffected by the transform.
-    const update = () => setNatural({ w: el.offsetWidth, h: el.offsetHeight });
+    const update = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      // A hidden side measures 0x0. Keeping that made it flash at full size,
+      // off-centre, for a few frames whenever it was shown again.
+      if (w && h) setNatural((n) => (n && n.w === w && n.h === h ? n : { w, h }));
+    };
     update();
-    const ro = new ResizeObserver(update);
+    // Observers run before paint, so flushing here means a side shown for the
+    // first time is never painted at the wrong size either.
+    const ro = new ResizeObserver(() => flushSync(update));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   const fit = natural && maxWidth ? Math.min(1, maxWidth / natural.w) : 1;
   const s = scale * fit;
   return (
-    <div style={natural ? { width: natural.w * s, height: natural.h * s } : undefined}>
+    <div style={natural ? { width: natural.w * s, height: natural.h * s } : { visibility: "hidden" }}>
       <div
         ref={innerRef}
         className="w-fit"

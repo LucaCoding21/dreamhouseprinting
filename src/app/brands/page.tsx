@@ -22,10 +22,10 @@ export default function BrandsPage() {
           <p className="font-display text-[14px] font-bold uppercase tracking-[0.06em] text-dream-purple">
             Our brands
           </p>
-          <h1 className="mt-3 font-display text-[34px] font-extrabold leading-[1.05] tracking-tight text-dream-ink sm:text-5xl lg:text-6xl">
+          <h1 className="mt-3 font-display text-[30px] font-extrabold leading-[1.05] tracking-tight text-dream-ink sm:text-5xl lg:text-6xl">
             The Brands We Print
           </h1>
-          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-dream-ink-soft sm:text-base lg:max-w-xl">
+          <p className="mt-4 max-w-md text-[14px] leading-relaxed text-dream-ink-soft sm:text-base lg:max-w-xl">
             From budget basics to premium garment-dyed favourites, pick a brand to
             browse the blanks we stock for it.
           </p>

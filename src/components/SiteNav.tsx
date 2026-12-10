@@ -407,7 +407,7 @@ export default function SiteNav() {
               aria-label={searchOpen ? "Close search" : "Search the catalog"}
               aria-expanded={searchOpen}
               onClick={searchOpen ? closeSearch : openSearch}
-              className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40 ${
+              className={`inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none ${
                 searchOpen ? "bg-white/70" : ""
               }`}
             >
@@ -442,7 +442,7 @@ export default function SiteNav() {
                   window.open("/account", "_blank", "noopener,noreferrer");
                 }
               }}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-dream-purple transition-transform hover:-translate-y-0.5 hover:bg-white/60 focus-visible:outline-none"
             >
               <AccountIcon className="h-[19px] w-[19px] translate-y-[0.5px] sm:h-[21px] sm:w-[21px] sm:translate-y-[0.5px]" />
             </Link>

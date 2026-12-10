@@ -42,7 +42,7 @@ export function BrandsBrowser() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search brands"
           aria-label="Search brands"
-          className="h-14 w-full rounded-xl border border-dream-line bg-white pl-12 pr-11 text-[15px] text-dream-ink placeholder:text-dream-faint focus:border-dream-purple focus:outline-none focus:ring-2 focus:ring-dream-purple/25"
+          className="h-14 w-full rounded-xl border border-dream-line bg-white pl-12 pr-11 text-[14px] sm:text-[15px] text-dream-ink placeholder:text-dream-faint focus:border-dream-purple focus:outline-none"
         />
         {query && (
           <button
@@ -75,7 +75,7 @@ export function BrandsBrowser() {
               aria-selected={active}
               onClick={() => setTab(t.value)}
               className={cn(
-                "shrink-0 border-b-2 pb-2 text-[15px] font-semibold transition-colors",
+                "shrink-0 border-b-2 pb-2 text-[14px] sm:text-[15px] font-semibold transition-colors",
                 active
                   ? "border-dream-purple text-dream-purple"
                   : "border-transparent text-dream-muted hover:text-dream-ink",
@@ -97,7 +97,7 @@ export function BrandsBrowser() {
             <li key={b.brand}>
               <Link
                 href={brandHref(b.brand)}
-                className="group flex items-center gap-6 border-b border-dream-line py-5 transition-colors hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40 sm:h-full sm:flex-col sm:items-start sm:gap-3.5 sm:border-b-0 sm:border-t sm:border-dream-line sm:pt-6 sm:pb-0 sm:hover:bg-transparent"
+                className="group flex items-center gap-6 border-b border-dream-line py-5 transition-colors hover:bg-white/60 focus-visible:outline-none sm:h-full sm:flex-col sm:items-start sm:gap-3.5 sm:border-b-0 sm:border-t sm:border-dream-line sm:pt-6 sm:pb-0 sm:hover:bg-transparent"
               >
                 {/* Real wordmark where we have the asset; the remaining brands
                     fall back to a letterform until their logo is added. */}
@@ -123,7 +123,7 @@ export function BrandsBrowser() {
                   )}
                 </span>
                 <span className="min-w-0 flex-1 sm:w-full sm:flex-none">
-                  <span className="block font-display text-[17px] font-bold text-dream-ink transition-colors group-hover:text-dream-purple sm:flex sm:items-center sm:gap-1.5 sm:text-lg">
+                  <span className="block font-display text-[16px] font-bold text-dream-ink transition-colors group-hover:text-dream-purple sm:flex sm:items-center sm:gap-1.5 sm:text-lg">
                     {b.label}
                     <ChevronIcon className="hidden h-3.5 w-3.5 shrink-0 text-dream-faint transition-[transform,color] group-hover:translate-x-0.5 group-hover:text-dream-purple sm:inline-block" />
                   </span>
@@ -141,7 +141,7 @@ export function BrandsBrowser() {
           ))}
         </ul>
       ) : (
-        <p className="mt-10 text-center text-[15px] text-dream-muted">
+        <p className="mt-10 text-center text-[14px] sm:text-[15px] text-dream-muted">
           No brands match {query.trim() ? `"${query.trim()}"` : "that filter"}. Try another search.
         </p>
       )}

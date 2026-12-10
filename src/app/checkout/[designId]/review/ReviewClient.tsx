@@ -179,7 +179,7 @@ export function ReviewClient({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <h3 className="font-display text-lg font-bold">
+                <h3 className="font-display text-base sm:text-lg font-bold">
                   1. {summary.productName}
                   {summary.brand && <span className="ml-2 text-sm font-medium text-dream-muted">{summary.brand}</span>}
                 </h3>

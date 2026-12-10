@@ -71,7 +71,7 @@ export default async function CheckoutDonePage({
           {multiple ? "Order requests placed!" : "Order request placed!"}
         </h1>
         {!multiple && headerNumber && (
-          <p className="mt-2 font-display text-lg font-bold text-dream-purple">{headerNumber}</p>
+          <p className="mt-2 font-display text-base sm:text-lg font-bold text-dream-purple">{headerNumber}</p>
         )}
         <p className="mt-4 max-w-md text-dream-muted">
           Thanks! We&rsquo;ll email you a proof to approve before anything prints. No payment until then.

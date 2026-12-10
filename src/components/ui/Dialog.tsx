@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
+import { lockPageScroll } from "@/lib/lockPageScroll";
 
 interface DialogContextValue {
   open: boolean;
@@ -67,11 +68,10 @@ export function DialogContent({
       if (e.key === "Escape") onOpenChange(false);
     };
     document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockPageScroll(panelRef.current);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
+      unlock();
     };
   }, [open, onOpenChange]);
 
@@ -126,7 +126,7 @@ export function DialogClose({ className }: { className?: string }) {
       onClick={() => onOpenChange(false)}
       aria-label="Close"
       className={cn(
-        "absolute right-4 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-dream-muted transition-colors hover:bg-dream-bg hover:text-dream-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple",
+        "absolute right-4 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-dream-muted transition-colors hover:bg-dream-bg hover:text-dream-ink focus-visible:outline-none ",
         className,
       )}
     >

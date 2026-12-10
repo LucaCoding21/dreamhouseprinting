@@ -91,7 +91,7 @@ export default function HowToOrderSteps() {
           <h2 className="font-display text-[30px] font-bold leading-[1.02] tracking-tight text-dream-ink sm:text-[38px] lg:text-[46px]">
             How it works
           </h2>
-          <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+          <p className="mx-auto mt-4 max-w-2xl text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
             Four simple steps from first idea to doorstep. No back-and-forth,
             no surprises.
           </p>
@@ -145,7 +145,7 @@ export default function HowToOrderSteps() {
                 {/* Content sits above the carved numeral, centred. */}
                 <div className="relative z-10 flex flex-1 flex-col items-center">
                   {/* Title, the dominant element. */}
-                  <h3 className={`font-daruma text-[34px] leading-[0.95] tracking-tight sm:text-[38px] lg:whitespace-nowrap lg:text-[27px] ${step.titleClass}`}>
+                  <h3 className={`font-daruma text-[30px] leading-[0.95] tracking-tight sm:text-[38px] lg:whitespace-nowrap lg:text-[27px] ${step.titleClass}`}>
                     {step.title}
                   </h3>
 

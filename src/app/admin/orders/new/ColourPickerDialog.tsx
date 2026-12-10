@@ -65,7 +65,7 @@ export function ColourPickerDialog({
                   className={cn(
                     "flex flex-col overflow-hidden rounded-xl border text-left transition-colors",
                     selected
-                      ? "border-dream-purple ring-2 ring-dream-purple/25"
+                      ? "border-dream-purple"
                       : "border-dream-line hover:border-dream-purple",
                   )}
                 >

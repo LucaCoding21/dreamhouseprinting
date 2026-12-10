@@ -82,7 +82,7 @@ export default function ShopByCategories() {
           <h2 className="font-display text-[30px] font-bold leading-[1.02] tracking-tight text-dream-ink sm:text-[48px] lg:text-[60px]">
             Ready to print
           </h2>
-          <p className="max-w-xl text-[15px] leading-relaxed text-dream-ink-soft sm:text-base">
+          <p className="max-w-xl text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
             Quality apparel and accessories for teams, brands, and businesses. Pick a category to start your custom order.
           </p>
         </div>
@@ -136,7 +136,7 @@ export default function ShopByCategories() {
               <div className="relative inline-flex flex-col items-center">
                 {/* font-daruma matches the other card titles across the site
                     (How It Works, the order steps, reviews, the nav menu). */}
-                <span className="font-daruma text-[23px] leading-tight text-dream-ink sm:text-[30px]">
+                <span className="font-daruma text-[24px] leading-tight text-dream-ink sm:text-[30px]">
                   {cat.label}
                 </span>
                 {/* Scribble scales with the label so it stays proportional. */}

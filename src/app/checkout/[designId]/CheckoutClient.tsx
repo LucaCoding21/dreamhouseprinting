@@ -99,7 +99,7 @@ export function CheckoutClient({
           {/* Left, contact + shipping address form */}
           <div className="flex-1">
             <section className="rounded-2xl border border-dream-line bg-white p-6">
-              <h2 className="font-display text-lg font-bold">Contact information</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold">Contact information</h2>
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="First name" htmlFor="firstName" required error={err("firstName")}>
                   <Input id="firstName" value={form.firstName} onChange={set("firstName")} aria-invalid={!!err("firstName")} autoComplete="given-name" />
@@ -120,7 +120,7 @@ export function CheckoutClient({
             </section>
 
             <section className="mt-6 rounded-2xl border border-dream-line bg-white p-6">
-              <h2 className="font-display text-lg font-bold">Shipping address</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold">Shipping address</h2>
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Street address" htmlFor="street" required error={err("street")} className="sm:col-span-2">
                   <Input id="street" value={form.street} onChange={set("street")} aria-invalid={!!err("street")} autoComplete="address-line1" placeholder="123 Main St, Unit 4" />

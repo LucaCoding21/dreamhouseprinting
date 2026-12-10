@@ -83,13 +83,11 @@ export function RushDatePicker({
   const nextWeek = addDays(today, ((1 - day + 7) % 7) || 7);
   const shortDow = (d: Date) => d.toLocaleDateString("en-CA", { weekday: "short" });
 
-  // One tone for every icon: four different hues read as a rainbow against the
-  // lavender/cream palette and were the loudest thing on the panel.
   const shortcuts = [
-    { label: "Today", date: today, icon: <SunIcon /> },
-    { label: "Tomorrow", date: tomorrow, icon: <SunriseIcon /> },
-    { label: "This weekend", date: thisWeekend, icon: <SofaIcon /> },
-    { label: "Next week", date: nextWeek, icon: <CalIcon /> },
+    { label: "Today", date: today },
+    { label: "Tomorrow", date: tomorrow },
+    { label: "This weekend", date: thisWeekend },
+    { label: "Next week", date: nextWeek },
   ];
 
   // Build the month grid (leading blanks + days).
@@ -122,7 +120,6 @@ export function RushDatePicker({
                   : "bg-white ring-1 ring-inset ring-dream-line hover:ring-dream-purple/50"
               )}
             >
-              <span className="shrink-0 text-dream-purple [&>svg]:h-3.5 [&>svg]:w-3.5">{s.icon}</span>
               <span className="text-[14px] font-semibold text-dream-ink">{s.label}</span>
               <span className="text-[14px] text-dream-faint">{shortDow(s.date)}</span>
             </button>
@@ -212,48 +209,6 @@ function ChevronRight({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
       <path d="M9 18l6-6-6-6" />
-    </svg>
-  );
-}
-const iconProps = {
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.7,
-  strokeLinecap: "round" as const,
-  strokeLinejoin: "round" as const,
-  className: "h-[18px] w-[18px]",
-  "aria-hidden": true,
-};
-function SunIcon() {
-  return (
-    <svg {...iconProps}>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
-    </svg>
-  );
-}
-function SunriseIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M12 3v5M8 6l4-3 4 3M3 18h18M5 21h14M8.5 14a3.5 3.5 0 017 0" />
-    </svg>
-  );
-}
-function SofaIcon() {
-  return (
-    <svg {...iconProps}>
-      <path d="M4 11V8a2 2 0 012-2h12a2 2 0 012 2v3" />
-      <path d="M2 13a2 2 0 012-2 2 2 0 012 2v3h12v-3a2 2 0 014 0v5H2z" />
-      <path d="M6 18v2M18 18v2" />
-    </svg>
-  );
-}
-function CalIcon() {
-  return (
-    <svg {...iconProps}>
-      <rect x="3" y="4.5" width="18" height="16" rx="2" />
-      <path d="M3 9h18M8 2.5v4M16 2.5v4" />
     </svg>
   );
 }

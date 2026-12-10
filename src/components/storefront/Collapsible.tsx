@@ -27,7 +27,7 @@ export function Collapsible({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 py-4 text-left transition-colors hover:text-dream-purple focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dream-purple/40"
+        className="flex w-full items-center justify-between gap-3 py-4 text-left transition-colors hover:text-dream-purple focus-visible:outline-none"
       >
         <span className="font-display text-base font-semibold text-dream-ink">
           {title}
