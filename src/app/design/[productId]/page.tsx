@@ -6,7 +6,6 @@ import { getGuestToken } from "@/lib/guest";
 import { claimGuestRecords } from "@/lib/claim";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { enabledColours } from "@/lib/productImage";
-import { garmentRetailUnit } from "@/lib/pricing/platform";
 import { loadStandardWindow } from "@/lib/orders/turnaroundServer";
 import { DesignerClient, type InitialDesign } from "./DesignerClient";
 import type { ProductColourJson, ProductSizeJson, PrintAreaPositionJson } from "@/lib/db/rows";
@@ -125,13 +124,7 @@ export default async function DesignPage({
       brand={product.brand}
       description={product.description}
       stockStatus={product.stock_status}
-      pricing={{
-        // Only the (public) garment retail unit crosses to the client, the
-        // confidential wholesale_cost + markup must never ride the RSC payload.
-        // This is the sole cost-plus fallback input calcPrice derives from them.
-        garmentRetail: garmentRetailUnit(product),
-        pricing_rules: product.pricing_rules,
-      }}
+      pricing={product.pricing}
       standardTurnaround={standardTurnaround}
       colours={colours}
       sizes={sizes.map((s) => ({ name: s.name, inStock: s.inStock }))}
@@ -147,9 +140,6 @@ export default async function DesignPage({
         id: m.id,
         name: m.name,
         slug: m.slug,
-        setup_fee: m.setup_fee,
-        per_unit_cost: m.per_unit_cost,
-        per_color_cost: m.per_color_cost,
       }))}
       isLoggedIn={!!user}
       accountEmail={user?.email ?? null}

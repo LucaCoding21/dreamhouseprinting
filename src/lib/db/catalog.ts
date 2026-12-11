@@ -3,7 +3,8 @@ import "server-only";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { correctSearchTokens, searchStem, searchTokens } from "@/lib/searchTypos";
 import { getProfile, isStaff } from "@/lib/auth";
-import type { CategoryRow, ProductRow, DecorationMethodRow } from "./rows";
+import { withPricing } from "@/lib/pricing/recipeServer";
+import type { CategoryRow, ProductRow, PricedProductRow, DecorationMethodRow } from "./rows";
 
 /**
  * Catalog read layer for the storefront + designer. Reads through the anon/auth
@@ -22,8 +23,16 @@ export interface ProductFilter {
 }
 
 const LIST_COLUMNS =
-  "id, name, brand, photos, colours, sizes, base_price, markup_type, markup_value, " +
-  "wholesale_cost, pricing_rules, lead_time_days, stock_status, is_featured, category_id, subcategory_id, allowed_decoration_method_ids";
+  "id, name, brand, photos, colours, sizes, wholesale_cost, " +
+  "lead_time_days, stock_status, is_featured, category_id, subcategory_id, allowed_decoration_method_ids";
+
+/**
+ * Work out customer prices, then drop the blank cost: these rows are handed to
+ * client components, and what Julian pays for a blank is nobody's business.
+ */
+async function priced(rows: ProductRow[]): Promise<PricedProductRow[]> {
+  return (await withPricing(rows)).map((r) => ({ ...r, wholesale_cost: null, pricing_rules: {} }));
+}
 
 export async function getCategories(): Promise<CategoryRow[]> {
   const supabase = await createSupabaseServerClient();
@@ -77,7 +86,7 @@ async function getSearchVocabulary(cats: CategoryRow[]): Promise<Set<string>> {
   return new Set(text.flatMap(searchTokens));
 }
 
-export async function getActiveProducts(filter: ProductFilter = {}): Promise<ProductRow[]> {
+export async function getActiveProducts(filter: ProductFilter = {}): Promise<PricedProductRow[]> {
   const supabase = await createSupabaseServerClient();
   let q = supabase.from("products").select(LIST_COLUMNS).eq("is_active", true);
 
@@ -156,7 +165,7 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pro
 
   const { data } = await q;
   const rows = (data ?? []) as unknown as ProductRow[];
-  if (!searchTerm) return rows;
+  if (!searchTerm) return priced(rows);
 
   // Rank by how the name matches, not just THAT it matched. Without this a
   // search for "tee" led with hoodies, because ilike %shirt% happily matches
@@ -181,14 +190,14 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pro
     .map((p, i) => ({ p, s: score(p), i }))
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .map((r) => r.p);
-  return filter.limit ? ranked.slice(0, filter.limit) : ranked;
+  return priced(filter.limit ? ranked.slice(0, filter.limit) : ranked);
 }
 
 /** One featured pick per major category (the "Top 5" favourites row, §3.3.1). */
-export async function getFeaturedByCategory(): Promise<{ category: CategoryRow; product: ProductRow }[]> {
+export async function getFeaturedByCategory(): Promise<{ category: CategoryRow; product: PricedProductRow }[]> {
   const supabase = await createSupabaseServerClient();
   const majors = await getMajorCategories();
-  const out: { category: CategoryRow; product: ProductRow }[] = [];
+  const out: { category: CategoryRow; product: PricedProductRow }[] = [];
   for (const cat of majors) {
     const { data } = await supabase
       .from("products")
@@ -198,7 +207,8 @@ export async function getFeaturedByCategory(): Promise<{ category: CategoryRow; 
       .order("is_featured", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(1);
-    if (data && data[0]) out.push({ category: cat, product: data[0] as unknown as ProductRow });
+    const [product] = await priced((data ?? []) as unknown as ProductRow[]);
+    if (product) out.push({ category: cat, product });
   }
   return out;
 }
@@ -209,10 +219,12 @@ export async function getCategoryBySlug(slug: string): Promise<CategoryRow | nul
   return data ?? null;
 }
 
-export async function getProductById(id: string): Promise<ProductRow | null> {
+export async function getProductById(id: string): Promise<PricedProductRow | null> {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
-  return data ?? null;
+  if (!data) return null;
+  const [product] = await priced([data]);
+  return product;
 }
 
 export async function getActiveDecorationMethods(): Promise<DecorationMethodRow[]> {

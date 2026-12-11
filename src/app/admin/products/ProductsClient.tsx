@@ -12,9 +12,9 @@ import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/use-toast";
 import { formatCAD } from "@/lib/money";
-import { curveForProduct, shopPrice } from "@/lib/pricing/quote";
+import { shopUnitPrice } from "@/lib/pricing/quote";
 import { productPrimaryImage } from "@/lib/productImage";
-import type { ProductRow, CategoryRow } from "@/lib/db/rows";
+import type { PricedProductRow, CategoryRow } from "@/lib/db/rows";
 import { BulkProductActions, SelectBox } from "./BulkProductActions";
 import { ImportDialog } from "./ImportDialog";
 import { CategoriesPanel, AddCategoryDialog } from "./CategoriesPanel";
@@ -22,8 +22,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 
 export type ProductsTab = "products" | "categories";
 
+/** Quantity the price column quotes at, same as the shop's default. */
+const LIST_QTY = 25;
+
 /** Plain text status. Only Live and No pricing carry colour, so they stand out in a long list. */
-function ProductStatus({ product, className }: { product: ProductRow; className: string }) {
+function ProductStatus({ product, className }: { product: PricedProductRow; className: string }) {
   return (
     <div className={`flex whitespace-nowrap text-sm ${className}`}>
       {product.is_active ? (
@@ -32,7 +35,7 @@ function ProductStatus({ product, className }: { product: ProductRow; className:
         <span className="text-dream-muted">Hidden</span>
       )}
       {product.is_featured && <span className="text-dream-muted">Featured</span>}
-      {!curveForProduct(product) && <span className="font-medium text-dream-warn">No pricing</span>}
+      {!product.pricing && <span className="font-medium text-dream-warn">No pricing</span>}
     </div>
   );
 }
@@ -43,7 +46,7 @@ export function ProductsClient({
   initialTab,
   fromProductId,
 }: {
-  products: ProductRow[];
+  products: PricedProductRow[];
   categories: CategoryRow[];
   initialTab: ProductsTab;
   /** Set when the product editor's "Manage categories" link sent Julian here. */
@@ -82,7 +85,7 @@ export function ProductsClient({
     if (statusFilter === "live" && !p.is_active) return false;
     if (statusFilter === "hidden" && p.is_active) return false;
     if (statusFilter === "featured" && !p.is_featured) return false;
-    if (statusFilter === "unpriced" && curveForProduct(p)) return false;
+    if (statusFilter === "unpriced" && p.pricing) return false;
     return true;
   });
 
@@ -276,7 +279,7 @@ export function ProductsClient({
                   <TH>Product</TH>
                   <TH>Category</TH>
                   <TH>Colours</TH>
-                  <TH>Starting at</TH>
+                  <TH>At {LIST_QTY} pieces</TH>
                   <TH>Status</TH>
                   <TH> </TH>
                 </TR>
@@ -285,6 +288,7 @@ export function ProductsClient({
                 {visible.map((p) => {
                   const img = productPrimaryImage(p);
                   const colourCount = Array.isArray(p.colours) ? p.colours.length : 0;
+                  const price = shopUnitPrice(p.pricing, LIST_QTY);
                   return (
                     <TR
                       key={p.id}
@@ -315,7 +319,7 @@ export function ProductsClient({
                       </TD>
                       <TD>{catName(p.category_id)}</TD>
                       <TD>{colourCount}</TD>
-                      <TD>{formatCAD(shopPrice(p).amount)}</TD>
+                      <TD>{price === null ? "-" : formatCAD(price)}</TD>
                       <TD>
                         <ProductStatus product={p} className="items-center gap-3" />
                       </TD>

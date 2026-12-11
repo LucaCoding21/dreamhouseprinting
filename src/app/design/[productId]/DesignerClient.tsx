@@ -36,12 +36,8 @@ import { useCart } from "@/lib/cart/CartContext";
 import { hasMinimum, isUnderMinimum, minimumOrderMessage, piecesShortOfMinimum, qtyFloor } from "@/lib/orders/minimum";
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
 import { formatCAD, roundCents } from "@/lib/money";
-import {
-  curveForProduct,
-  decorationForMethodSlug,
-  nextCurveBreak,
-  priceFromCurveForPrints,
-} from "@/lib/pricing/quote";
+import { nextPriceBreak, quoteJob } from "@/lib/pricing/quote";
+import { decorationForMethodSlug, type ProductPricing } from "@/lib/pricing/recipe";
 import { addBusinessDaysIso, fmtReadyDay, readyWindow, shopToday } from "@/lib/orders/turnaround";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { swatchStyle, isNearWhite } from "@/lib/swatch";
@@ -70,9 +66,6 @@ interface MethodLite {
   id: string;
   name: string;
   slug: string;
-  setup_fee: number;
-  per_unit_cost: number;
-  per_color_cost: number;
 }
 
 /** A saved design loaded for editing, rehydrates the canvas + review state. */
@@ -96,13 +89,8 @@ interface Props {
   brand: string | null;
   description: string | null;
   stockStatus: string;
-  pricing: {
-    // Garment retail unit (post-markup, already public). Replaces the confidential
-    // wholesale_cost + markup, which must not reach the client. Feeds the cost-plus
-    // fallback below as calcPrice's `base_price` so its output is identical.
-    garmentRetail: number;
-    pricing_rules: unknown;
-  };
+  /** The product's customer prices; null when it has none (staff previews only). */
+  pricing: ProductPricing | null;
   /** The shop's standard ready window in business days, from approval + payment. */
   standardTurnaround: { min: number; max: number };
   colours: ProductColourJson[];
@@ -325,24 +313,16 @@ export function DesignerClient(props: Props) {
   const [uploadMsg, setUploadMsg] = useState<{ tone: "error" | "info"; text: string } | null>(null);
   // True while a picked file is being read/rasterized (PDFs take a beat).
   const [uploadBusy, setUploadBusy] = useState(false);
-  // The customer price curve (products.pricing_rules.quote), the same table
-  // the product page quotes. When present it is THE pricing engine here too.
-  const curve = useMemo(
-    () => curveForProduct({ pricing_rules: props.pricing.pricing_rules as never }),
-    [props.pricing.pricing_rules]
-  );
-  // Methods the customer can pick. When the product has a curve (the normal
-  // case), only offer methods the curve can price, otherwise DTF/vinyl would
-  // fall through to the uncalibrated cost-plus fallback and underprice the job.
+  // Only offer methods that have a price, otherwise the job couldn't be quoted.
   const priceableMethods = useMemo(
     () =>
-      curve
+      props.pricing
         ? props.methods.filter((m) => {
             const d = decorationForMethodSlug(m.slug);
-            return d !== null && (curve.breaks[d] ?? []).length > 0;
+            return d !== null && props.pricing!.decorations.includes(d);
           })
         : props.methods,
-    [curve, props.methods]
+    [props.pricing, props.methods]
   );
   const [methodId, setMethodId] = useState(
     (edit?.methodId && priceableMethods.some((m) => m.id === edit.methodId) ? edit.methodId : null) ??
@@ -539,10 +519,6 @@ export function DesignerClient(props: Props) {
     [allSpots, spotArt],
   );
 
-  /** Decorated zones, which the curve prices as separate print locations. A
-   *  left chest plus a full front is two prints even though it is one side. */
-  const locationCount = Math.max(1, decoratedSpots.length);
-
   // Pricing colour count, derived from the artwork (was a hardcoded 1). Exact
   // vector counts are used as-is; raster estimates and "full colour" are
   // provisional, the artist confirms the count (and price) at proofing, and
@@ -586,37 +562,19 @@ export function DesignerClient(props: Props) {
   );
   const quantity = colourwayQty.reduce((s, n) => s + n, 0);
 
-  // Job pricing, the customer curve whenever the product has one and the
-  // method maps onto it. Curve prices are all-inclusive, so setup is $0.
-  // Products without a curve fall back to the platform cost-plus engine.
-  const curveDecoration = decorationForMethodSlug(method?.slug);
-  const jobPrice = useMemo(() => {
-    const qty = Math.max(quantity, 1);
-    if (curve && curveDecoration) {
-      const r = priceFromCurveForPrints(curve, { qty, prints, decoration: curveDecoration });
-      if (r.available) {
-        return {
-          engine: "curve" as const,
-          unitPrice: roundCents(r.perUnit),
-          setupTotal: 0,
-          anchorPerUnit: roundCents(r.anchorPerUnit),
-          discountPct: r.discountPct,
-        };
-      }
-    }
-    // No curve, no price. There used to be a cost-plus fallback here, but it was
-    // never calibrated against Julian's list and quoted a single tee at $9.88
-    // where the real price is $66.25. Refusing beats guessing: products are given
-    // a price list at import and cannot go live without one, so this is
-    // unreachable in the shop.
-    return {
-      engine: "unpriced" as const,
-      unitPrice: 0,
-      setupTotal: 0,
-      anchorPerUnit: 0,
-      discountPct: 0,
-    };
-  }, [quantity, curve, curveDecoration, prints]);
+  // One price per piece for the whole job, setup and shipping included. A
+  // product with no price shows $0; it can't go live, so only staff see that.
+  const jobDecoration = decorationForMethodSlug(method?.slug) ?? props.pricing?.decorations[0] ?? "screen";
+  // Under the minimum, quote the smallest order they could place. One piece
+  // carries the whole setup, which is a scary number nobody can order at.
+  const pricedQty = Math.max(quantity, qtyFloor(minQty));
+  const jobPrice = useMemo(
+    () =>
+      props.pricing
+        ? quoteJob(props.pricing, { qty: pricedQty, prints, decoration: jobDecoration })
+        : { perUnit: 0, anchorPerUnit: 0, discountPct: 0 },
+    [props.pricing, pricedQty, prints, jobDecoration]
+  );
 
   const pricedColorways = useMemo(
     () =>
@@ -625,43 +583,32 @@ export function DesignerClient(props: Props) {
         hex: props.colours.find((c) => c.name === cw.colourName)?.hex ?? null,
         sizeQty: cw.sizeQty,
         quantity: colourwayQty[i],
-        unitPrice: jobPrice.unitPrice,
-        lineTotal: roundCents(jobPrice.unitPrice * colourwayQty[i]),
+        unitPrice: jobPrice.perUnit,
+        lineTotal: roundCents(jobPrice.perUnit * colourwayQty[i]),
       })),
-    [colourwayList, colourwayQty, jobPrice.unitPrice, props.colours]
+    [colourwayList, colourwayQty, jobPrice.perUnit, props.colours]
   );
 
   const grandSubtotal = roundCents(pricedColorways.reduce((s, c) => s + c.lineTotal, 0));
   // No rush line here: rush is requested at checkout (it applies to the whole
-  // order, not one design), so this design's total is goods + setup only.
+  // order, not one design). Setup is already inside the per-piece price.
   const breakdown = {
-    unitPrice: jobPrice.unitPrice,
+    unitPrice: jobPrice.perUnit,
     subtotal: grandSubtotal,
-    setupTotal: jobPrice.setupTotal,
+    setupTotal: 0,
     rush: 0,
-    total: roundCents(grandSubtotal + jobPrice.setupTotal),
+    total: grandSubtotal,
   };
   // Pre-discount unit price + savings for the headline estimate box (matches
   // the instant-estimate box on the product page, incl. its qty-12 anchor).
   const priceMeta = { anchorPerUnit: jobPrice.anchorPerUnit, discountPct: jobPrice.discountPct };
 
-  // Next quantity break within reach, powers the "add N more to save X%"
-  // nudge. Reads the curve's own tiers; falls back to platform bulkTiers.
+  // Next quantity break within reach, powers the "add N more to save X%" nudge.
   const nextTier = useMemo(() => {
-    if (curve && curveDecoration && jobPrice.engine === "curve") {
-      const next = nextCurveBreak(curve, {
-        qty: quantity,
-        colours: inkColours,
-        locations: locationCount,
-        decoration: curveDecoration,
-      });
-      return next ? { add: next.add, pct: next.savePct } : null;
-    }
-    const rules = (props.pricing.pricing_rules ?? {}) as { bulkTiers?: { minQty: number; discountPct: number }[] };
-    const tiers = (rules.bulkTiers ?? []).slice().sort((a, b) => a.minQty - b.minQty);
-    const next = tiers.find((t) => quantity < t.minQty && t.discountPct > priceMeta.discountPct);
-    return next ? { add: next.minQty - quantity, pct: next.discountPct } : null;
-  }, [curve, curveDecoration, jobPrice.engine, quantity, inkColours, locationCount, props.pricing.pricing_rules, priceMeta.discountPct]);
+    if (!props.pricing) return null;
+    const next = nextPriceBreak(props.pricing, { qty: quantity, prints, decoration: jobDecoration });
+    return next ? { add: next.add, pct: next.savePct } : null;
+  }, [props.pricing, quantity, prints, jobDecoration]);
 
   // Estimated in-hands window for an order placed today (shared with checkout
   // review so both screens project the same date).
@@ -3001,7 +2948,9 @@ export function DesignerClient(props: Props) {
                       quantity column's LAST line ("N more needed" when shown,
                       else "N units"). */}
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3">
-                    <p className="col-start-1 row-start-1 mb-1.5 text-[14px] font-semibold text-dream-purple-dark/70">Your price</p>
+                    <p className="col-start-1 row-start-1 mb-1.5 text-[14px] font-semibold text-dream-purple-dark/70">
+                      {quantity < pricedQty ? `Price for ${pricedQty}` : "Your price"}
+                    </p>
                     <p className="col-start-2 row-start-1 mb-1.5 text-right text-[14px] font-semibold text-dream-purple-dark/70">Quantity</p>
                     <div className="col-start-1 row-span-2 row-start-2 self-end">
                       <p className="font-display text-2xl font-extrabold leading-none sm:text-3xl text-dream-purple-dark">

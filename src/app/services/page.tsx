@@ -6,8 +6,10 @@ import ParallaxImage from "@/components/ParallaxImage";
 import Reveal from "@/components/Reveal";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
+import { priceTags, type PriceTagGroup } from "@/lib/pricing";
+import { getQuickQuotePricing } from "@/lib/pricing/recipeServer";
 
-// ────────────────────────────────────────────────────────────────────────────
+//────────────────────────────────────────────────────────────────────────────
 // Data
 // ────────────────────────────────────────────────────────────────────────────
 
@@ -69,7 +71,7 @@ const METHODS: Method[] = [
 type ProductCategory = {
   name: string;
   brands: string[];
-  startingAt: string;
+  priceGroup: PriceTagGroup;
   minQty: number;
   turnaround: string;
   image: string;
@@ -85,7 +87,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   {
     name: "Shirts",
     brands: ["Gildan", "Bella+Canvas", "Comfort Colors"],
-    startingAt: "$12",
+    priceGroup: "shirts",
     minQty: 25,
     turnaround: "7–10 days",
     image: "/products/custom-t-shirts-vancouver.jpg",
@@ -96,7 +98,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   {
     name: "Hoodies",
     brands: ["Gildan", "Bella+Canvas", "Independent"],
-    startingAt: "$32",
+    priceGroup: "hoodies",
     minQty: 25,
     turnaround: "7–10 days",
     image: "/products/custom-hoodies-vancouver.jpg",
@@ -107,7 +109,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   {
     name: "Hats & toques",
     brands: ["Flexfit", "Richardson", "Yupoong"],
-    startingAt: "$18",
+    priceGroup: "hats",
     minQty: 24,
     turnaround: "10–14 days",
     image: "/products/custom-hats-vancouver.jpg",
@@ -118,7 +120,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   {
     name: "Bags & totes",
     brands: ["Liberty Bags", "BAGedge", "Port Authority"],
-    startingAt: "$14",
+    priceGroup: "bags",
     minQty: 25,
     turnaround: "7–10 days",
     image: "/products/custom-tote-bags-vancouver.jpg",
@@ -409,7 +411,8 @@ function Methods() {
 // Products
 // ────────────────────────────────────────────────────────────────────────────
 
-function Products() {
+async function Products() {
+  const prices = priceTags(await getQuickQuotePricing());
   return (
     <section className="bg-dream-cream pb-32 pt-10 sm:pt-20 lg:pb-44 lg:pt-24">
       <div className="mx-auto max-w-[1550px] px-6 lg:px-10">
@@ -426,11 +429,12 @@ function Products() {
         <div className="mt-14 grid gap-y-14 gap-x-8 sm:grid-cols-2 sm:gap-y-16 lg:grid-cols-4 lg:gap-x-6">
           {PRODUCT_CATEGORIES.map((cat, i) => {
             const tagTilts = [6, -7, 5, -6];
+            const price = prices[cat.priceGroup];
             return (
             <Reveal key={cat.name} variant="up" delay={i * 80}>
             <Link
               href={cat.href}
-              aria-label={`${cat.name}, from ${cat.startingAt}, minimum ${cat.minQty}, ${cat.turnaround}`}
+              aria-label={`${cat.name}, ${price ? `from ${price}, ` : ""}minimum ${cat.minQty}, ${cat.turnaround}`}
               className="group relative block focus-visible:outline-none"
             >
               <div
@@ -450,18 +454,20 @@ function Products() {
                 />
               </div>
 
-              <span
-                aria-hidden="true"
-                className="price-tag-alive pointer-events-none absolute -right-2 top-4 z-20 inline-flex items-baseline gap-1.5 rounded-full bg-dream-sun px-4 py-2 font-display text-dream-ink shadow-[0_3px_0_0_rgba(27,20,88,0.92)] ring-2 ring-white"
-                style={{ "--base-tilt": `${tagTilts[i % tagTilts.length]}deg` } as CSSProperties}
-              >
-                <span className="text-[14px] font-bold uppercase tracking-[0.14em] text-dream-ink/70">
-                  from
+              {price && (
+                <span
+                  aria-hidden="true"
+                  className="price-tag-alive pointer-events-none absolute -right-2 top-4 z-20 inline-flex items-baseline gap-1.5 rounded-full bg-dream-sun px-4 py-2 font-display text-dream-ink shadow-[0_3px_0_0_rgba(27,20,88,0.92)] ring-2 ring-white"
+                  style={{ "--base-tilt": `${tagTilts[i % tagTilts.length]}deg` } as CSSProperties}
+                >
+                  <span className="text-[14px] font-bold uppercase tracking-[0.14em] text-dream-ink/70">
+                    from
+                  </span>
+                  <span className="font-display text-[16px] sm:text-[17px] font-bold leading-none text-dream-ink">
+                    {price}
+                  </span>
                 </span>
-                <span className="font-display text-[16px] sm:text-[17px] font-bold leading-none text-dream-ink">
-                  {cat.startingAt}
-                </span>
-              </span>
+              )}
 
               <div className="mt-5 flex items-center justify-between gap-3 px-1">
                 <div className="min-w-0">

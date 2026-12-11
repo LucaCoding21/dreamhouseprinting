@@ -5,12 +5,12 @@ import { fmtDaysRange } from "@/lib/orders/turnaround";
 import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
-import { formatCAD } from "@/lib/money";
 import { Collapsible } from "@/components/storefront/Collapsible";
 import { DetailedQuote } from "@/components/storefront/DetailedQuote";
 import { SizeGuideModal } from "@/components/storefront/SizeGuideModal";
 import { swatchStyle, sortColours } from "@/lib/swatch";
-import type { ProductColourJson, ProductSizeJson, ProductQuoteCurveJson, QuoteDecoration } from "@/lib/db/rows";
+import type { ProductColourJson, ProductSizeJson } from "@/lib/db/rows";
+import type { ProductPricing } from "@/lib/pricing/recipe";
 
 /** Swatches shown before "Show all colours" is tapped (~2 rows on a phone). */
 const COLLAPSED_COLOURS = 16;
@@ -37,9 +37,7 @@ export function ProductGallery({
   colours: coloursProp,
   sizes,
   extraPhotos,
-  startingPrice,
-  quoteCurve,
-  allowedDecorations,
+  pricing,
   decorationNames,
   description,
   standardTurnaround,
@@ -54,11 +52,8 @@ export function ProductGallery({
   sizes: ProductSizeJson[];
   /** Generic product photos (non-colour-specific) to append to the gallery. */
   extraPhotos: string[];
-  startingPrice: number;
-  /** Per-product quote curve (pricing_rules.quote); null falls back to the static card. */
-  quoteCurve: ProductQuoteCurveJson | null;
-  /** Curve decorations the admin enabled for this product (filters the quote picker). */
-  allowedDecorations?: QuoteDecoration[];
+  /** The product's customer prices; null shows the no-estimate card. */
+  pricing: ProductPricing | null;
   /** Names of the decoration methods this product offers, for the buy-box chips. */
   decorationNames?: string[];
   description: string | null;
@@ -390,12 +385,11 @@ export function ProductGallery({
         </div>
 
         {/* Interactive detailed quote (or the static estimate card as a fallback) */}
-        {quoteCurve ? (
+        {pricing ? (
           <DetailedQuote
-            curve={quoteCurve}
+            pricing={pricing}
             productId={productId}
             colourName={colours[selectedColour]?.name}
-            allowedDecorations={allowedDecorations}
           />
         ) : (
           <div className="-mt-3 flex flex-col gap-4 rounded-lg border border-dream-line bg-dream-surface p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -404,8 +398,7 @@ export function ProductGallery({
                 Estimated total
               </p>
               <p className="font-display text-2xl font-extrabold text-dream-purple-dark sm:text-3xl">
-                from {formatCAD(startingPrice)}
-                <span className="ml-1 text-base font-normal text-dream-muted">/unit</span>
+                Ask for a price
               </p>
               <p className="mt-1 text-[14px] text-dream-muted">
                 Final pricing depends on quantity &amp; decoration.

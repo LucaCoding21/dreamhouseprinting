@@ -6,9 +6,7 @@ import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { ssListAllStyles, ssImageUrl } from "@/lib/ss/client";
 import { buildProductDraft } from "@/lib/ss/transform";
 import type { Json, Database } from "@/lib/db/types";
-import type { PricingProfileRow, ProductRow } from "@/lib/db/rows";
-import { buildProductPricingRules } from "@/lib/admin/pricing";
-import { pickProfileForStyle, hasQuoteCurve } from "@/lib/admin/priceListMatch";
+import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
 
 type ProductUpdate = Database["public"]["Tables"]["products"]["Update"];
 
@@ -113,6 +111,9 @@ export async function importStylesAction(styleIds: number[]): Promise<{
   return { results };
 }
 
+/** Styles that are hats, going by their name and S&S category. */
+const HAT_WORDS = /\b(beanies?|toques?|caps?(?! sleeve)|hats?|truckers?|snapbacks?|visors?|headwear)\b/i;
+
 /** Import an S&S style as a shop Product (or return the existing one if already imported). */
 export async function importStyleAction(styleId: number): Promise<{ productId?: string; error?: string }> {
   await requirePermission("products.manage");
@@ -129,24 +130,14 @@ export async function importStyleAction(styleId: number): Promise<{ productId?: 
   try {
     const draft = await buildProductDraft(styleId);
 
-    // Every product gets a price list the moment it exists. A product without
-    // one used to price through a cost-plus fallback that could quote far below
-    // cost, so the fix is to make "no price" unreachable rather than to handle
-    // it. Staff can change the list in the editor; they can never end up with
-    // none. Falls back to the first list if nothing matches, so even an
-    // unrecognised category is priced.
-    const { data: allProfiles } = await supabase.from("pricing_profiles").select("*");
-    const profileRow = pickProfileForStyle(
-      (allProfiles ?? []) as PricingProfileRow[],
-      `${draft.name} ${draft.baseCategory ?? ""}`,
-    );
-
-    // Default allowed decoration methods = all active methods (admin narrows later).
+    // Default allowed decoration methods = all active methods (admin narrows
+    // later), except that hats are embroidered, not printed.
     const { data: methods } = await supabase
       .from("decoration_methods")
-      .select("id")
+      .select("id, slug")
       .eq("is_active", true);
-    const allowed = (methods ?? []).map((m) => m.id);
+    const isHat = HAT_WORDS.test(`${draft.name} ${draft.baseCategory ?? ""}`);
+    const allowed = (methods ?? []).filter((m) => !isHat || m.slug === "embroidery").map((m) => m.id);
 
     const { data, error } = await supabase
       .from("products")
@@ -163,20 +154,6 @@ export async function importStyleAction(styleId: number): Promise<{ productId?: 
         sizes: asJson(draft.sizes),
         wholesale_cost: draft.wholesaleCost,
         stock_status: draft.stockStatus,
-        markup_type: "percent",
-        markup_value: 100,
-        pricing_rules: asJson(
-          buildProductPricingRules(
-            {
-              wholesale_cost: draft.wholesaleCost,
-              base_price: null,
-              markup_type: "percent",
-              markup_value: 100,
-              pricing_rules: null,
-            } as Pick<ProductRow, "wholesale_cost" | "base_price" | "markup_type" | "markup_value" | "pricing_rules">,
-            profileRow,
-          ),
-        ),
         allowed_decoration_method_ids: allowed,
         lead_time_days: 7,
         is_active: false, // staff activate after configuring category + print areas
@@ -198,9 +175,6 @@ export interface ProductConfigInput {
   description?: string;
   categoryId?: string | null;
   subcategoryId?: string | null;
-  basePrice?: number | null;
-  markupType?: "percent" | "flat";
-  markupValue?: number;
   allowedDecorationMethodIds?: string[];
   leadTimeDays?: number;
   stockStatus?: "in_stock" | "out_of_stock" | "made_to_order";
@@ -208,10 +182,6 @@ export interface ProductConfigInput {
   enabledSizes?: string[];   // names of S&S sizes offered (subset)
   thumbnailColour?: string | null; // colour pinned as the card thumbnail (null = auto)
   thumbnailView?: "model" | "flat"; // which of the pinned colour's shots to show (default: model)
-  // Shared decoration pricing profile: the customer curve is compiled from this
-  // profile + the product's blank. undefined = leave unchanged; null = detach
-  // (fall back to blank retail); a string id = use that profile.
-  profileId?: string | null;
 }
 
 /** Update Admin-owned product configuration. S&S-owned fields are not touched here. */
@@ -227,39 +197,10 @@ export async function updateProductAction(
   if (input.description !== undefined) patch.description = input.description;
   if (input.categoryId !== undefined) patch.category_id = input.categoryId;
   if (input.subcategoryId !== undefined) patch.subcategory_id = input.subcategoryId;
-  if (input.basePrice !== undefined) patch.base_price = input.basePrice;
-  if (input.markupType !== undefined) patch.markup_type = input.markupType;
-  if (input.markupValue !== undefined) patch.markup_value = input.markupValue;
   if (input.allowedDecorationMethodIds !== undefined)
     patch.allowed_decoration_method_ids = input.allowedDecorationMethodIds;
   if (input.leadTimeDays !== undefined) patch.lead_time_days = input.leadTimeDays;
   if (input.stockStatus !== undefined) patch.stock_status = input.stockStatus;
-
-  // Customer pricing: compile the curve from the chosen shared profile + this
-  // product's blank, and stamp it (plus profileId) onto pricing_rules.quote so
-  // every storefront/designer/order surface keeps reading the same shape.
-  if (input.profileId !== undefined) {
-    const { data: prod } = await supabase
-      .from("products")
-      .select("wholesale_cost, base_price, markup_type, markup_value, pricing_rules")
-      .eq("id", id)
-      .single();
-    if (prod) {
-      // markup edits in this same save affect the compiled shift, so use the
-      // incoming markup values (fall back to the stored ones).
-      const blank = {
-        ...prod,
-        markup_type: input.markupType ?? prod.markup_type,
-        markup_value: input.markupValue ?? prod.markup_value,
-      } as Pick<ProductRow, "wholesale_cost" | "base_price" | "markup_type" | "markup_value" | "pricing_rules">;
-      let profileRow: PricingProfileRow | null = null;
-      if (input.profileId) {
-        const { data: p } = await supabase.from("pricing_profiles").select("*").eq("id", input.profileId).maybeSingle();
-        profileRow = (p as PricingProfileRow | null) ?? null;
-      }
-      patch.pricing_rules = asJson(buildProductPricingRules(blank, profileRow));
-    }
-  }
 
   // Colour/size enablement: mark each S&S colour/size with an `enabled` flag, and
   // pin the thumbnail colour with a `primary` flag (only one colour carries it).
@@ -368,13 +309,15 @@ export async function setProductFlagsAction(
   await requirePermission("products.manage");
   const supabase = requireSupabaseServiceClient();
 
-  // Going live requires a price. Nothing else in the system checks this, and
-  // an active product with no curve is exactly the case the deleted cost-plus
-  // fallback used to paper over with a near-free number.
+  // Going live requires a price; nothing else in the system checks this.
   if (flags.isActive) {
-    const { data: row } = await supabase.from("products").select("pricing_rules").eq("id", id).maybeSingle();
-    if (!hasQuoteCurve(row?.pricing_rules)) {
-      return { error: "Pick a price list for this product before making it live." };
+    const { data: row } = await supabase
+      .from("products")
+      .select("wholesale_cost, allowed_decoration_method_ids")
+      .eq("id", id)
+      .maybeSingle();
+    if (!row || !pricingForProduct(row, await getPricingContext())) {
+      return { error: "This product has no price yet. Tick a decoration method that has numbers on the Pricing page." };
     }
   }
 
@@ -424,7 +367,7 @@ export async function productUsageAction(id: string): Promise<{ orders: number; 
 
 /**
  * Hide or publish many products at once. Same rule as the single toggle: a
- * product with no price list can't go live, so those are skipped and named
+ * product with no price can't go live, so those are skipped and named
  * rather than failing the whole batch.
  */
 export async function setProductsActiveAction(
@@ -438,11 +381,14 @@ export async function setProductsActiveAction(
   let targetIds = ids;
   const skipped: string[] = [];
   if (active) {
-    const { data: rows, error } = await supabase.from("products").select("id, name, pricing_rules").in("id", ids);
+    const [{ data: rows, error }, ctx] = await Promise.all([
+      supabase.from("products").select("id, name, wholesale_cost, allowed_decoration_method_ids").in("id", ids),
+      getPricingContext(),
+    ]);
     if (error) return { error: error.message };
     targetIds = [];
     for (const row of rows ?? []) {
-      if (hasQuoteCurve(row.pricing_rules)) targetIds.push(row.id);
+      if (pricingForProduct(row, ctx)) targetIds.push(row.id);
       else skipped.push(row.name);
     }
     if (targetIds.length === 0) return { changed: 0, skipped };

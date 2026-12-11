@@ -17,7 +17,8 @@ type Suggestion = {
   name: string;
   brand: string | null;
   image: string | null;
-  price: number;
+  /** Null when the product has no price yet. */
+  price: number | null;
 };
 
 const NAV_LINKS = [
@@ -617,7 +618,7 @@ export default function SiteNav() {
                                   {r.name}
                                 </span>
                                 <span className="mt-0.5 block text-[13px] font-medium text-dream-ink/55">
-                                  {formatCAD(r.price)}
+                                  {r.price !== null && formatCAD(r.price)}
                                 </span>
                               </span>
                             </Link>

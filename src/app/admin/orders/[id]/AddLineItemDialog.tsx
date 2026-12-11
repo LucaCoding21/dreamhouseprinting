@@ -28,7 +28,7 @@ import type { AddLineItemInput } from "../actions";
  * colour step too. The picker's pinned "Custom product" tile opens the only
  * form left here: a name for off-catalog work. The line lands empty; sizes and
  * the price are filled in on the normal line card, where the auto-reprice
- * already reads the product's curve.
+ * already knows the product's prices.
  */
 export function AddLineItemDialog({
   orderId,
@@ -171,7 +171,7 @@ export function AddLineItemDialog({
           <DialogHeader>
             <DialogTitle>Add a custom item</DialogTitle>
             <DialogDescription>
-              Off-catalog work: no garment, no price list. Set the price by hand on the item card.
+              Off-catalog work has no price to fill in. Set it by hand on the item card.
             </DialogDescription>
           </DialogHeader>
 

@@ -5,7 +5,7 @@
  *
  * Julian's production can't absorb a stream of small runs, so every customer
  * request has to be at least this many pieces, counted across every colourway
- * of one design (the same combined quantity the price curve is applied to).
+ * of one design (the same combined quantity the price is worked out on).
  * Admin manual orders (/admin/orders/new) are deliberately NOT gated, so a
  * smaller job Julian chooses to take can still be keyed in by hand.
  *

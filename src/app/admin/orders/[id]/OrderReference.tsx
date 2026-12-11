@@ -12,7 +12,6 @@ import { formatCAD } from "@/lib/money";
 import { STATUS_META } from "@/lib/orderStatus";
 import { PAYMENT_STATUSES, type OrderStatus, type PaymentStatus } from "@/lib/db/rows";
 import { setPaymentStatusAction, sendInvoiceAction, setTrackingAction } from "../actions";
-import { standardWindowFrom } from "@/lib/orders/turnaround";
 import { TurnaroundField } from "./TurnaroundField";
 import { EtransferVerify } from "./EtransferVerify";
 import { LBL, SHIP_ON_TRACKING, fmtDay, useOrderAction, type Can, type Detail } from "./shared";
@@ -185,7 +184,7 @@ export function OrderReference({ detail, can, pieces }: { detail: Detail; can: C
         <CardContent className="space-y-3 p-4">
           <TurnaroundField
             order={order}
-            standard={standardWindowFrom(detail.decorationPricing)}
+            standard={detail.standardWindow}
             canEdit={can.edit}
           />
           <div className="grid grid-cols-2 gap-3 border-t border-dream-line pt-3">

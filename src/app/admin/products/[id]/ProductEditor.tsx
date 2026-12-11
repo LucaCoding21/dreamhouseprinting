@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AdminHeader } from "@/components/admin/AdminHeader";
@@ -17,12 +17,16 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { garmentRetailUnit } from "@/lib/pricing/platform";
-import { decorationForMethodSlug } from "@/lib/pricing/quote";
-import { compileCurveFromProfile, normalizeProfile, blankShift, profileIdForProduct } from "@/lib/pricing/profile";
+import {
+  DECORATION_LABEL,
+  decorationForMethodSlug,
+  isDecorationPriced,
+  priceJob,
+  productPricing,
+  type PricingRecipe,
+} from "@/lib/pricing/recipe";
 import { productPrimaryImage, colourCardImage } from "@/lib/productImage";
-import type { ProductRow, CategoryRow, DecorationMethodRow, PrintAreaRow, ProductColourJson, ProductSizeJson, ProductQuoteCurveJson, QuoteDecoration, QuotePriceBreak, PricingProfileRow } from "@/lib/db/rows";
-import { InfoTip } from "@/components/ui/InfoTip";
+import type { ProductRow, CategoryRow, DecorationMethodRow, PrintAreaRow, ProductColourJson, ProductSizeJson, QuoteDecoration } from "@/lib/db/rows";
 import { updateProductAction, syncProductAction, setProductFlagsAction, deleteProductAction, productUsageAction } from "../actions";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { PrintAreaEditor } from "./PrintAreaEditor";
@@ -35,32 +39,22 @@ const NEW_CATEGORY = "__new_category__";
 type Colour = ProductColourJson & { enabled?: boolean; primary?: boolean };
 type Size = ProductSizeJson & { enabled?: boolean };
 
-const DECO_LABEL: Record<QuoteDecoration, string> = { screen: "Screen print", embroidery: "Embroidery" };
-// Representative quantities shown in the live price preview (not every tier).
-const PREVIEW_QTYS = [1, 12, 25, 50, 100, 250, 500];
-
-/** Price at a quantity from a sorted tier list (each tier applies up to the next). */
-function tierPriceAt(breaks: QuotePriceBreak[], qty: number): number {
-  let price = breaks[0]?.price ?? 0;
-  for (const b of breaks) {
-    if (qty >= b.minQty) price = b.price;
-    else break;
-  }
-  return price;
-}
+/** Quantities shown in the price table, including the two the shop quotes most. */
+const PREVIEW_QTYS = [20, 50, 100, 250];
 
 export function ProductEditor({
   product,
   printAreas,
   categories,
   methods,
-  profiles,
+  recipe,
 }: {
   product: ProductRow;
   printAreas: PrintAreaRow[];
   categories: CategoryRow[];
   methods: DecorationMethodRow[];
-  profiles: PricingProfileRow[];
+  /** How prices are worked out, from the Pricing page. */
+  recipe: PricingRecipe;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -78,8 +72,6 @@ export function ProductEditor({
   const [addingCategory, setAddingCategory] = useState(false);
   const [addedCategories, setAddedCategories] = useState<CategoryRow[]>([]);
   const allCategories = [...categories, ...addedCategories.filter((a) => !categories.some((c) => c.id === a.id))];
-  const [markupType, setMarkupType] = useState<"percent" | "flat">(product.markup_type as "percent" | "flat");
-  const [markupValue, setMarkupValue] = useState(String(product.markup_value ?? 0));
   const [leadTime, setLeadTime] = useState(String(product.lead_time_days ?? 7));
   const [stockStatus, setStockStatus] = useState(product.stock_status);
   const [allowed, setAllowed] = useState<Set<string>>(
@@ -100,67 +92,22 @@ export function ProductEditor({
   const [isActive, setIsActive] = useState(product.is_active);
   const [isFeatured, setIsFeatured] = useState(product.is_featured);
 
-  // Customer pricing = the product's blank (wholesale + markup) + a shared
-  // decoration profile. The curve is compiled live for preview here and again
-  // on the server at save. New/curve-less products start with no profile.
-  const [profileId, setProfileId] = useState<string>(profileIdForProduct(product) ?? "");
-
-  // Live blank input from the current markup edits (base_price ignored for the
-  // shift, which is purely blank-cost-driven).
-  const blankInput = useMemo(
-    () => ({
-      wholesale_cost: product.wholesale_cost,
-      base_price: null,
-      markup_type: markupType,
-      markup_value: Number(markupValue) || 0,
-      pricing_rules: product.pricing_rules,
-    }),
-    [product.wholesale_cost, product.pricing_rules, markupType, markupValue]
+  // Customer prices follow the ticked methods live, before anything is saved.
+  const pricing = productPricing(
+    product.wholesale_cost,
+    recipe,
+    methods
+      .filter((m) => m.is_active && allowed.has(m.id))
+      .map((m) => decorationForMethodSlug(m.slug))
+      .filter((d): d is QuoteDecoration => d !== null),
   );
-
-  const selectedProfile = useMemo(() => profiles.find((p) => p.id === profileId) ?? null, [profiles, profileId]);
-  const previewCurve = useMemo<ProductQuoteCurveJson | null>(
-    () => (selectedProfile ? compileCurveFromProfile(blankInput, normalizeProfile(selectedProfile)) : null),
-    [selectedProfile, blankInput]
-  );
-  const previewShift = useMemo(
-    () => (selectedProfile ? blankShift(blankInput, { refWholesale: selectedProfile.ref_wholesale }) : 0),
-    [selectedProfile, blankInput]
-  );
-
-  // Which decoration axes are actually priced (drives the "customers see this
-  // method" hints below).
-  const pricedAxes = useMemo(() => {
-    const out = new Set<QuoteDecoration>();
-    if (previewCurve) {
-      for (const d of previewCurve.decorations) {
-        if ((previewCurve.breaks[d] ?? []).length > 0) out.add(d);
-      }
-    }
-    return out;
-  }, [previewCurve]);
-  const hasPricedCurve = pricedAxes.size > 0;
   function methodCustomerVisible(slug: string): boolean {
-    if (!hasPricedCurve) return true; // curve-less products fall back to cost-plus
-    const axis = decorationForMethodSlug(slug);
-    return axis !== null && pricedAxes.has(axis);
+    const d = decorationForMethodSlug(slug);
+    return d !== null && isDecorationPriced(recipe.decorations[d]);
   }
   const visibleEnabledCount = methods.filter((m) => allowed.has(m.id) && methodCustomerVisible(m.slug)).length;
 
-  const retailPreview = useMemo(
-    () =>
-      garmentRetailUnit({
-        wholesale_cost: product.wholesale_cost,
-        base_price: null,
-        markup_type: markupType,
-        markup_value: Number(markupValue) || 0,
-        pricing_rules: product.pricing_rules,
-      }),
-    [product.wholesale_cost, markupType, markupValue, product.pricing_rules]
-  );
-
-  // Setup checklist: pricing step is done once a profile is chosen and yields
-  // priced tiers (turns green live, before save).
+  // Setup checklist: turns green live, before save.
   const setupSteps = [
     {
       // Live off the picker, not the saved row, so choosing a category ticks
@@ -171,9 +118,9 @@ export function ProductEditor({
       href: "#pe-details",
     },
     {
-      done: hasPricedCurve,
-      label: "Set customer pricing",
-      hint: "Pick a decoration pricing profile.",
+      done: pricing !== null,
+      label: "Has a price",
+      hint: "Tick a decoration method that is on the Pricing page.",
       href: "#pe-pricing",
     },
     {
@@ -227,8 +174,6 @@ export function ProductEditor({
         name,
         description,
         categoryId: categoryId || null,
-        markupType,
-        markupValue: Number(markupValue) || 0,
         leadTimeDays: Number(leadTime) || 7,
         stockStatus: stockStatus as "in_stock" | "out_of_stock" | "made_to_order",
         allowedDecorationMethodIds: [...allowed],
@@ -236,7 +181,6 @@ export function ProductEditor({
         enabledSizes: [...enSizes],
         thumbnailColour: thumbColour && enColours.has(thumbColour) ? thumbColour : null,
         thumbnailView: thumbView,
-        profileId: profileId || null,
       });
       if (res.error) toast({ title: "Save failed", description: res.error, variant: "error" });
       else {
@@ -699,141 +643,61 @@ export function ProductEditor({
             </DialogContent>
           </Dialog>
 
-          {/* Customer pricing: blank (wholesale x markup) + a shared decoration
-              profile. The tier table is computed, not hand-typed. */}
           <Card id="pe-pricing" className={cn("scroll-mt-24 transition-shadow", stepRing("pe-pricing"))}>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                Customer pricing
-                <InfoTip text="What customers pay everywhere: shop, product page, designer, order. Built from this product's blank cost plus a shared decoration profile. Change the blank or switch the profile and the whole table re-prices. Edit the tiers themselves in Pricing." />
-              </CardTitle>
+              <CardTitle>Price per piece</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between rounded-lg bg-dream-bg px-3 py-2 text-sm">
-                <span className="flex items-center gap-1 text-dream-muted">
-                  Blank cost (S&amp;S)
-                  <InfoTip text="What you pay S&S for the blank. Synced from S&S; drives the price gap vs the profile's reference blank." />
-                </span>
-                <span className="font-semibold text-dream-ink">{formatCAD(product.wholesale_cost ?? 0)}</span>
-              </div>
-
-              <Field
-                label={
-                  <span className="flex items-center gap-1">
-                    Markup
-                    <InfoTip text="Applied to the blank. It sets the retail of this blank and how much a pricier/cheaper blank shifts the profile's tiers." />
-                  </span>
-                }
-              >
-                <div className="grid grid-cols-[1fr_auto] gap-2">
-                  <Input type="number" value={markupValue} onChange={(e) => setMarkupValue(e.target.value)} />
-                  <Select value={markupType} onChange={(e) => setMarkupType(e.target.value as "percent" | "flat")}>
-                    <option value="percent">%</option>
-                    <option value="flat">$</option>
-                  </Select>
-                </div>
-              </Field>
-
-              <Field
-                label={
-                  <span className="flex items-center gap-1">
-                    Decoration pricing profile
-                    <InfoTip text="The shared quantity-break curve for this kind of product. Every product on the same profile prices consistently; you edit the curve once in Pricing." />
-                  </span>
-                }
-              >
-                <Select value={profileId} onChange={(e) => setProfileId(e.target.value)}>
-                  <option value="">None (rough blank price only)</option>
-                  {profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-
-              {!selectedProfile && (
-                <p className="rounded-lg bg-dream-sun-soft px-3 py-2 text-xs font-medium text-dream-ink">
-                  No profile selected. Customers see a rough blank-garment price and the designer falls back to
-                  cost-plus pricing. Pick a profile above to give it real quantity-break pricing.
-                </p>
-              )}
-
-              {selectedProfile && previewCurve && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-dream-muted">Resulting price / unit</span>
-                    {previewShift !== 0 && (
-                      <span className="text-dream-faint">
-                        {previewShift > 0 ? "+" : "−"}
-                        {formatCAD(Math.abs(previewShift))} vs reference blank
-                      </span>
-                    )}
-                  </div>
-                  <div className="overflow-x-auto rounded-lg border border-dream-line">
-                    <table className="w-full text-sm tabular-nums">
-                      <thead>
-                        <tr className="bg-dream-bg text-xs text-dream-muted">
-                          <th className="px-3 py-1.5 text-left font-medium">Qty</th>
-                          {previewCurve.decorations.map((d) => (
-                            <th key={d} className="px-3 py-1.5 text-right font-medium">
-                              {DECO_LABEL[d]}
-                            </th>
+            <CardContent className="space-y-3">
+              {pricing ? (
+                <div className="overflow-x-auto rounded-lg border border-dream-line">
+                  <table className="w-full text-sm tabular-nums">
+                    <thead>
+                      <tr className="bg-dream-bg text-xs text-dream-muted">
+                        <th className="px-3 py-1.5 text-left font-medium">Pieces</th>
+                        {pricing.decorations.map((d) => (
+                          <th key={d} className="px-3 py-1.5 text-right font-medium">
+                            {DECORATION_LABEL[d]}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {PREVIEW_QTYS.map((q) => (
+                        <tr key={q} className="border-t border-dream-line">
+                          <td className="px-3 py-1.5 text-left text-dream-muted">{q}</td>
+                          {pricing.decorations.map((d) => (
+                            <td key={d} className="px-3 py-1.5 text-right font-medium text-dream-ink">
+                              {formatCAD(
+                                priceJob(pricing, { qty: q, prints: [{ colours: 1 }], decoration: d }).perUnit,
+                              )}
+                            </td>
                           ))}
                         </tr>
-                      </thead>
-                      <tbody>
-                        {PREVIEW_QTYS.map((q) => (
-                          <tr key={q} className="border-t border-dream-line">
-                            <td className="px-3 py-1.5 text-left text-dream-muted">{q}+</td>
-                            {previewCurve.decorations.map((d) => {
-                              const breaks = previewCurve.breaks[d] ?? [];
-                              return (
-                                <td key={d} className="px-3 py-1.5 text-right font-medium text-dream-ink">
-                                  {breaks.length ? formatCAD(tierPriceAt(breaks, q)) : "-"}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="text-xs text-dream-muted">
-                    For 1 colour in 1 spot. More colours or spots cost extra.{" "}
-                    <Link href="/admin/pricing" className="font-medium text-dream-purple hover:underline">
-                      Edit in Pricing
-                    </Link>
-                  </p>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
+              ) : (
+                <p className="rounded-lg bg-dream-sun-soft px-3 py-2 text-xs font-medium text-dream-ink">
+                  {product.wholesale_cost
+                    ? "No price yet. Tick a decoration method below that is on the Pricing page."
+                    : "No price yet. This product has no blank cost, so sync it from S&S."}
+                </p>
               )}
+              <p className="text-xs text-dream-muted">
+                1 print, 1 colour. Blank costs {formatCAD(product.wholesale_cost ?? 0)}.{" "}
+                <Link href="/admin/pricing" className="font-medium text-dream-purple hover:underline">
+                  Change prices
+                </Link>
+              </p>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                Cost and margin
-                <InfoTip text="Internal numbers. Customers never see these. Use them to sanity-check that your price tiers leave enough margin." />
-              </CardTitle>
+              <CardTitle>Stock</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="rounded-lg bg-dream-bg px-3 py-2 text-sm">
-                <div className="flex justify-between text-dream-muted">
-                  <span className="flex items-center gap-1">
-                    S&amp;S wholesale
-                    <InfoTip text="What you pay S&S for the blank garment. Synced from S&S." />
-                  </span>
-                  <span>{formatCAD(product.wholesale_cost ?? 0)}</span>
-                </div>
-                <div className="mt-1 flex justify-between font-semibold text-dream-ink">
-                  <span className="flex items-center gap-1">
-                    Blank retail / unit
-                    <InfoTip text="Blank cost times the markup above. This is the 'from' price for a product with no profile; with a profile, customers pay the tier prices." />
-                  </span>
-                  <span>{formatCAD(retailPreview)}</span>
-                </div>
-              </div>
               <Field label="Lead time (days)">
                 <Input type="number" value={leadTime} onChange={(e) => setLeadTime(e.target.value)} />
               </Field>
@@ -867,8 +731,8 @@ export function ProductEditor({
                     {allowed.has(m.id) && !visible && (
                       <p className="ml-6 mt-0.5 text-[11px] leading-snug text-dream-muted">
                         {decorationForMethodSlug(m.slug)
-                          ? "The selected profile doesn't price this method, so it stays hidden from customers."
-                          : "This method has no customer pricing yet, so it stays hidden from customers."}
+                          ? "No numbers for this on the Pricing page yet, so customers don't see it."
+                          : "This method can't be priced yet, so customers don't see it."}
                       </p>
                     )}
                   </div>
@@ -876,8 +740,7 @@ export function ProductEditor({
               })}
               {visibleEnabledCount === 0 && (
                 <p className="rounded-lg bg-dream-sun/25 px-3 py-2 text-xs font-medium leading-snug text-dream-ink">
-                  None of the enabled methods is priced for customers, so no print method will show on
-                  the product page or in the designer. Choose a profile that prices at least one enabled method.
+                  None of the ticked methods has a price, so customers can&apos;t order this product.
                 </p>
               )}
             </CardContent>

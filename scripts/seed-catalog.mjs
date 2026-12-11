@@ -257,8 +257,10 @@ async function main() {
   const catId = new Map(cats.map((c) => [c.slug, c.id]));
 
   // All active decoration methods (default allowed set).
-  const { data: methods } = await supabase.from("decoration_methods").select("id").eq("is_active", true);
+  const { data: methods } = await supabase.from("decoration_methods").select("id, slug").eq("is_active", true);
   const allowedMethods = (methods ?? []).map((m) => m.id);
+  // Hats are embroidered, not printed.
+  const embroideryOnly = (methods ?? []).filter((m) => m.slug === "embroidery").map((m) => m.id);
 
   let ok = 0;
   for (const entry of CATALOG) {

@@ -36,8 +36,8 @@ type EstimatePrintLine = {
   colors: number;
   perUnit: number;
   base: number;
-  locationSurcharge: number;
-  colourSurcharge: number;
+  setup: number;
+  printing: number;
 };
 
 // Snapshot of the on-screen estimate the customer saw (sent by the client).
@@ -45,7 +45,7 @@ type QuoteEstimate = {
   available: boolean;
   product: string;
   sku: string | null;
-  decoration: "screen" | "embroidery" | null;
+  decoration: "screen" | "dtf" | "embroidery" | null;
   colors: number | null;
   locations: number | null;
   quantity: number;
@@ -77,8 +77,8 @@ function parseEstimate(raw: unknown): QuoteEstimate | null {
             colors: clampPrintColors(num(p.colors)),
             perUnit: num(p.perUnit),
             base: num(p.base),
-            locationSurcharge: num(p.locationSurcharge),
-            colourSurcharge: num(p.colourSurcharge),
+            setup: num(p.setup),
+            printing: num(p.printing),
           },
         ];
       })
@@ -88,7 +88,7 @@ function parseEstimate(raw: unknown): QuoteEstimate | null {
     product: typeof o.product === "string" ? o.product : "Custom",
     sku: typeof o.sku === "string" ? o.sku : null,
     decoration:
-      o.decoration === "screen" || o.decoration === "embroidery"
+      o.decoration === "screen" || o.decoration === "dtf" || o.decoration === "embroidery"
         ? o.decoration
         : null,
     colors: typeof o.colors === "number" ? o.colors : null,
@@ -214,7 +214,7 @@ function renderEmailHtml(
   let estimateHtml = "";
   if (estimate && estimate.available) {
     const decoLabel =
-      estimate.decoration === "embroidery" ? "Embroidery" : "Screen print";
+      estimate.decoration === "embroidery" ? "Embroidery" : estimate.decoration === "dtf" ? "DTF" : "Screen print";
     const printCount = estimate.prints.length || estimate.locations || 1;
     const parts = [
       `${estimate.quantity} × ${esc(estimate.product)}`,

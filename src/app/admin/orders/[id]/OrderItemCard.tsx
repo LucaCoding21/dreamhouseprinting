@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -21,9 +21,8 @@ import { ProofReviewDialog } from "./ProofReviewDialog";
 import { openInNewTab, fileKind } from "./ProofLightbox";
 import { PdfGlyph, PdfThumb } from "@/components/orders/PdfThumb";
 import { PriceBreakdown } from "@/components/admin/PriceBreakdown";
-import { curveForProduct } from "@/lib/pricing/quote";
+import { suggestLineUnitPrice } from "@/lib/pricing/quote";
 import { formatInches } from "@/lib/design/printArea";
-import type { DecorationPricingSettings } from "@/lib/pricing/decorationPricing";
 import {
   LBL,
   SIZE_ORDER,
@@ -31,7 +30,6 @@ import {
   itemQty,
   relativeTime,
   sizeRank,
-  suggestLineUnitPrice,
   type Can,
   type ItemState,
   type OrderProduct,
@@ -72,7 +70,6 @@ export function OrderItemCard({
   printMethod,
   can,
   setupFee,
-  pricingSettings,
   siblingQty,
   proofsForItem,
   onPatch,
@@ -95,8 +92,6 @@ export function OrderItemCard({
   printMethod: string | undefined;
   can: Can;
   setupFee: number;
-  /** Admin-tuned decoration surcharges, so a reprice matches the shop's quote. */
-  pricingSettings: DecorationPricingSettings;
   /** Pieces on the OTHER lines sharing this line's design, for combined-qty tiers. */
   siblingQty: number;
   proofsForItem: ProofRow[];
@@ -140,19 +135,17 @@ export function OrderItemCard({
   const qtyOf = (s: string) => item.sizes.find(([k]) => k.toUpperCase() === s.toUpperCase())?.[1] ?? 0;
 
   /* ------------------------------ auto-repricing ------------------------------
-   * Quantities, colour counts and the number of prints all move the curve price,
-   * so an edit to any of them refills the unit price from the product's customer
-   * curve. The field stays editable: typing over it drops the "auto" chip and the
+   * Quantities, colour counts and the number of prints all move the price, so an
+   * edit to any of them refills the unit price the way the shop would quote it.
+   * The field stays editable: typing over it drops the "auto" chip and the
    * typed number is what saves. Nothing is recomputed on mount, so a stored
    * (possibly hand-agreed) price is never clobbered just by opening the order.
    */
-  const curve = useMemo(() => (product ? curveForProduct(product) : null), [product]);
-
-  /** Curve price for a line's CURRENT state (combined qty across the design's lines). */
+  /** Price for a line's CURRENT state (combined qty across the design's lines). */
   const priceFor = (it: ItemState) =>
-    suggestLineUnitPrice(curve, it.spots, siblingQty + itemQty(it), pricingSettings);
+    suggestLineUnitPrice(product?.pricing ?? null, it.spots, siblingQty + itemQty(it));
 
-  /** Apply a state patch, then refill the price from the curve when it can. */
+  /** Apply a state patch, then refill the price when it can. */
   const patchPriced = (fn: (it: ItemState) => ItemState) =>
     onPatch((prev) => {
       const next = fn(prev);
@@ -180,8 +173,8 @@ export function OrderItemCard({
   const removeSize = (s: string) =>
     patchPriced((p) => ({ ...p, sizes: p.sizes.filter(([k]) => k.toUpperCase() !== s.toUpperCase()) }));
 
-  /** Spot fields that move the price: the method, the colour count, the size. */
-  const PRICED_SPOT_KEYS: (keyof DecorationSpot)[] = ["type", "colours", "widthIn", "heightIn"];
+  /** Spot fields that move the price: the method and the colour count. */
+  const PRICED_SPOT_KEYS: (keyof DecorationSpot)[] = ["type", "colours"];
 
   const patchSpot = (si: number, patch: Partial<DecorationSpot>) => {
     const apply = (it: ItemState): ItemState => ({
@@ -712,7 +705,7 @@ export function OrderItemCard({
               </div>
             </div>
 
-            {/* Custom lines (no catalog product, so no price curve): build the
+            {/* Custom lines (no catalog product, so no price): build the
                 unit price from labelled charges instead of doing it by hand. */}
             {isCustomLine && (
               <div className="mt-4 border-t border-dream-line pt-4">
@@ -725,12 +718,12 @@ export function OrderItemCard({
               </div>
             )}
 
-            {/* Stale-price nudge after a product swap; the new product's curve
+            {/* Stale-price nudge after a product swap; the new product's price
                 price at this quantity. Apply/Dismiss go through Save changes. */}
             {item.priceSuggestion && (
               <div className="mt-3 space-y-1.5 rounded-lg border border-dream-warn bg-dream-warn-soft p-2.5 text-xs text-dream-ink">
                 <p>
-                  Price may be stale after the product change. This product&apos;s tier price is{" "}
+                  Price may be stale after the product change. This product&apos;s price is{" "}
                   <strong>{formatCAD(item.priceSuggestion.unit)}</strong>/unit at {item.priceSuggestion.qty} pcs.
                 </p>
                 <div className="flex items-center gap-3">

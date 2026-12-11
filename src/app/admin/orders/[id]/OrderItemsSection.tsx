@@ -78,7 +78,7 @@ export function OrderItemsSection({
   const embroideryMethod = methodOptions.find((m) => /embroider/i.test(m));
   // "Add print" used to pass methodOptions[0], i.e. whatever decoration method
   // happened to sort first by display_order. That is Embroidery, so the button
-  // added an embroidery spot: it priced the line on the embroidery curve and
+  // added an embroidery spot: it priced the line as embroidery and
   // made ink colours free. Look the method up by name, like embroidery does.
   const printMethod =
     methodOptions.find((m) => /screen/i.test(m)) ??
@@ -531,7 +531,6 @@ export function OrderItemsSection({
                 printMethod={printMethod}
                 can={can}
                 setupFee={setupById.get(it.id) ?? 0}
-                pricingSettings={detail.decorationPricing}
                 siblingQty={siblingQty(it.id)}
                 proofsForItem={proofsByItem.get(it.id) ?? []}
                 onPatch={(fn) => patchItem(it.id, fn)}

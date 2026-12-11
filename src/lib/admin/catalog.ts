@@ -1,6 +1,6 @@
 import "server-only";
 
-import { curveForProduct, allowedCurveDecorations } from "@/lib/pricing/quote";
+import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
 import type { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import type { ProductColourJson, ProductSizeJson } from "@/lib/db/rows";
 import type { CatalogProduct } from "@/app/admin/orders/new/shared";
@@ -16,16 +16,16 @@ export interface AdminCatalog {
 /**
  * The whole catalog shaped for admin order entry: every product (hidden ones
  * included, since Julian may sell something not yet live in the shop) with its
- * colours, sizes, price curve and allowed decoration methods.
+ * colours, sizes, prices and allowed decoration methods.
  *
  * Lives here rather than in the manual-order page so the order detail screen can
  * offer the same picker when adding a line to an order the customer submitted.
  */
 export async function loadAdminCatalog(service: Service): Promise<AdminCatalog> {
-  const [{ data: productRows }, { data: methodRows }] = await Promise.all([
+  const [{ data: productRows }, { data: methodRows }, pricingCtx] = await Promise.all([
     service
       .from("products")
-      .select("id, name, brand, ss_style_name, is_active, sizes, colours, pricing_rules, allowed_decoration_method_ids")
+      .select("id, name, brand, ss_style_name, is_active, sizes, colours, wholesale_cost, allowed_decoration_method_ids")
       .order("is_active", { ascending: false })
       .order("name"),
     service
@@ -33,13 +33,13 @@ export async function loadAdminCatalog(service: Service): Promise<AdminCatalog> 
       .select("id, name, slug, is_active")
       .eq("is_active", true)
       .order("display_order"),
+    getPricingContext(),
   ]);
 
   const methods = methodRows ?? [];
   const methodById = new Map(methods.map((m) => [m.id, m]));
 
   const products: CatalogProduct[] = (productRows ?? []).map((p) => {
-    const curve = curveForProduct({ pricing_rules: p.pricing_rules });
     // Admin-disabled colours stay out of the picker, same as the shop.
     const colours = ((p.colours ?? []) as unknown as ProductColourJson[]).filter((c) => c.enabled !== false);
     const allowedIds = (p.allowed_decoration_method_ids ?? []) as string[];
@@ -60,8 +60,7 @@ export async function loadAdminCatalog(service: Service): Promise<AdminCatalog> 
       isActive: p.is_active,
       sizes: ((p.sizes ?? []) as unknown as ProductSizeJson[]).map((s) => s.name).filter(Boolean),
       colours,
-      curve,
-      decorations: curve ? allowedCurveDecorations(curve, productMethods.map((m) => m.slug)) : [],
+      pricing: pricingForProduct(p, pricingCtx),
       methods: productMethods,
     };
   });

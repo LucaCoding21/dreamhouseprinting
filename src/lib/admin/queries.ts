@@ -1,51 +1,21 @@
 import "server-only";
 
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import type { ProductRow, CategoryRow, DecorationMethodRow, PrintAreaRow, PricingProfileRow } from "@/lib/db/rows";
-
-/** A pricing profile plus how many products currently use it. */
-export interface PricingProfileWithUsage {
-  profile: PricingProfileRow;
-  productCount: number;
-}
-
-/** All decoration pricing profiles, with per-profile usage counts. */
-export async function getPricingProfiles(): Promise<PricingProfileWithUsage[]> {
-  const supabase = requireSupabaseServiceClient();
-  const [{ data: profiles }, { data: products }] = await Promise.all([
-    supabase.from("pricing_profiles").select("*").order("name"),
-    supabase.from("products").select("pricing_rules"),
-  ]);
-  const counts = new Map<string, number>();
-  for (const p of products ?? []) {
-    const id = (p.pricing_rules as { profileId?: string } | null)?.profileId;
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  return (profiles ?? []).map((profile) => ({
-    profile: profile as PricingProfileRow,
-    productCount: counts.get((profile as PricingProfileRow).id) ?? 0,
-  }));
-}
-
-/** All pricing profiles, unadorned (for the product editor's profile picker). */
-export async function getPricingProfileRows(): Promise<PricingProfileRow[]> {
-  const supabase = requireSupabaseServiceClient();
-  const { data } = await supabase.from("pricing_profiles").select("*").order("name");
-  return (data ?? []) as PricingProfileRow[];
-}
+import { withPricing } from "@/lib/pricing/recipeServer";
+import type { ProductRow, PricedProductRow, CategoryRow, DecorationMethodRow, PrintAreaRow } from "@/lib/db/rows";
 
 /**
  * Admin read layer, uses the service client so staff see ALL products (incl.
  * inactive) and all config. Callers must already be permission-gated.
  */
 
-export async function getAdminProducts(): Promise<ProductRow[]> {
+export async function getAdminProducts(): Promise<PricedProductRow[]> {
   const supabase = requireSupabaseServiceClient();
   const { data } = await supabase
     .from("products")
     .select("*")
     .order("created_at", { ascending: false });
-  return (data ?? []) as ProductRow[];
+  return withPricing((data ?? []) as ProductRow[]);
 }
 
 export async function getAdminProduct(id: string): Promise<{

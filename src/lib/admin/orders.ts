@@ -2,6 +2,8 @@ import "server-only";
 
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { parseSizeLimits } from "@/lib/design/printArea";
+import { withPricing } from "@/lib/pricing/recipeServer";
+import type { ProductPricing } from "@/lib/pricing/recipe";
 import type { OrderRow, LineItemRow, DesignRow, ProofRow, OrderActivityRow, ProfileRow, ProductRow, ProductColourJson } from "@/lib/db/rows";
 
 /** Admin order reads (service client, staff see everything). Callers are permission-gated. */
@@ -103,8 +105,10 @@ export async function getAdminOrders(): Promise<AdminOrderListItem[]> {
 /** The S&S source fields a line item's garment resolves to (for reordering blanks). */
 export type OrderProduct = Pick<
   ProductRow,
-  "id" | "name" | "brand" | "ss_style_name" | "ss_style_id" | "pricing_rules"
+  "id" | "name" | "brand" | "ss_style_name" | "ss_style_id"
 > & {
+  /** Customer prices, for repricing a line when it changes. */
+  pricing: ProductPricing | null;
   /** Per-colour S&S CDN blank images, so admin can pull the exact blank garment for a line. */
   colours: ProductColourJson[] | null;
   /** Print areas with their per-garment-size limits, for the artist's reference. */
@@ -146,11 +150,9 @@ export async function getAdminOrder(id: string): Promise<AdminOrderDetail | null
       ? supabase.from("designs").select("*").in("id", designIds)
       : Promise.resolve({ data: [] }),
     productIds.length
-      ? // pricing_rules carries the customer price curve, which the order editor
-        // reprices lines from when sizes / colours / prints change.
-        supabase
+      ? supabase
           .from("products")
-          .select("id, name, brand, ss_style_name, ss_style_id, colours, pricing_rules")
+          .select("id, name, brand, ss_style_name, ss_style_id, colours, wholesale_cost, allowed_decoration_method_ids")
           .in("id", productIds)
       : Promise.resolve({ data: [] }),
     // Print areas ride along for their per-size limits (select * so this
@@ -165,7 +167,11 @@ export async function getAdminOrder(id: string): Promise<AdminOrderDetail | null
     name: string;
     size_limits?: unknown;
   }[];
-  const products = ((productsRes.data ?? []) as AdminOrderDetail["products"]).map((p) => ({
+  const pricedProducts = await withPricing(
+    (productsRes.data ?? []) as (Omit<OrderProduct, "pricing"> &
+      Pick<ProductRow, "wholesale_cost" | "allowed_decoration_method_ids">)[],
+  );
+  const products: OrderProduct[] = pricedProducts.map((p) => ({
     ...p,
     printAreas: printAreaRows
       .filter((a) => a.product_id === p.id)

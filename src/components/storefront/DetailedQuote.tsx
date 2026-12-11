@@ -4,15 +4,11 @@ import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { priceFromCurveForPrints, MAX_LOCATIONS } from "@/lib/pricing/quote";
-import type { ProductQuoteCurveJson, QuoteDecoration } from "@/lib/db/rows";
+import { quoteJob, MAX_PRINTS } from "@/lib/pricing/quote";
+import { DECORATION_LABEL, type ProductPricing } from "@/lib/pricing/recipe";
+import type { QuoteDecoration } from "@/lib/db/rows";
 import { hasMinimum, qtyFloor, quantityPresets } from "@/lib/orders/minimum";
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
-
-const DECO_LABEL: Record<QuoteDecoration, string> = {
-  screen: "Screen print",
-  embroidery: "Embroidery",
-};
 
 const QTY_MAX = 1000;
 const DEFAULT_QTY = 25;
@@ -22,22 +18,18 @@ const BASE_PRESETS = [10, 25, 50, 100, 250];
 /**
  * Interactive "Detailed Quote" on the product page (replaces the old static
  * Estimated total card). Customers pick decoration / ink colours / locations and
- * set quantity to watch the per-unit price drop, mirroring the quick-quote curve
- * in lib/pricing.ts (via priceFromCurve). One scannable column: choices up top,
- * a grounded price summary, then the CTA.
+ * set quantity to watch the per-unit price drop. One scannable column: choices
+ * up top, a grounded price summary, then the CTA.
  */
 export function DetailedQuote({
-  curve,
+  pricing,
   productId,
   colourName,
-  allowedDecorations,
 }: {
-  curve: ProductQuoteCurveJson;
+  pricing: ProductPricing;
   productId: string;
   /** Currently selected colour name, carried into the designer link. */
   colourName?: string;
-  /** Decorations the admin enabled for this product; omit to offer the full curve. */
-  allowedDecorations?: QuoteDecoration[];
 }) {
   // The estimate can't go below the order minimum (Admin -> Settings): a
   // price the customer can't actually order at would only be a bait.
@@ -47,14 +39,7 @@ export function DetailedQuote({
   const designHref = colourName
     ? `/design/${productId}?colour=${encodeURIComponent(colourName)}`
     : `/design/${productId}`;
-  // Offer the curve's decorations, narrowed to the admin-enabled ones. An empty
-  // intersection falls back to the full curve so the widget can always quote.
-  const decorations = useMemo(() => {
-    const base = curve.decorations.length ? curve.decorations : (["screen"] as QuoteDecoration[]);
-    if (!allowedDecorations?.length) return base;
-    const offered = base.filter((d) => allowedDecorations.includes(d));
-    return offered.length ? offered : base;
-  }, [curve.decorations, allowedDecorations]);
+  const decorations = pricing.decorations;
   const [decoration, setDecoration] = useState<QuoteDecoration>(decorations[0]);
   // One entry per print, each with its own colour count: Julian charges every
   // print separately, so a 3-colour front and a 2-colour back pays for both.
@@ -74,24 +59,24 @@ export function DetailedQuote({
   const isPresetQty = PRESETS.includes(qty);
 
   const result = useMemo(
-    () => priceFromCurveForPrints(curve, { qty: Math.max(qty, 1), prints, decoration }),
-    [curve, qty, prints, decoration],
+    () => quoteJob(pricing, { qty, prints, decoration }),
+    [pricing, qty, prints, decoration],
   );
 
   // Collapsed-header teaser: the simplest job (one 1-colour print) at 50 pieces,
   // so the closed card already shows a real number instead of ad copy.
   const teaser = useMemo(
     () =>
-      priceFromCurveForPrints(curve, {
+      quoteJob(pricing, {
         qty: 50,
         prints: [{ colours: 1 }],
         decoration: decorations[0],
       }),
-    [curve, decorations],
+    [pricing, decorations],
   );
 
   const addPrint = () =>
-    setPrints((p) => (p.length >= MAX_LOCATIONS ? p : [...p, { id: printSeq.current++, colours: 1 }]));
+    setPrints((p) => (p.length >= MAX_PRINTS ? p : [...p, { id: printSeq.current++, colours: 1 }]));
   const removePrint = (id: number) => setPrints((p) => (p.length <= 1 ? p : p.filter((r) => r.id !== id)));
   const setPrintColours = (id: number, n: number) =>
     setPrints((p) => p.map((r) => (r.id === id ? { ...r, colours: n } : r)));
@@ -223,13 +208,13 @@ export function DetailedQuote({
                     : "text-dream-ink-soft hover:text-dream-ink",
                 )}
               >
-                {DECO_LABEL[d]}
+                {DECORATION_LABEL[d]}
               </button>
             ))}
           </div>
         ) : (
           <span className="inline-flex items-center rounded-full bg-dream-bg px-4 py-1.5 text-sm font-semibold text-dream-ink">
-            {DECO_LABEL[decoration]}
+            {DECORATION_LABEL[decoration]}
           </span>
         )}
       </Row>
@@ -253,7 +238,9 @@ export function DetailedQuote({
                   />
                 </div>
               ) : (
-                <span className="min-w-0 flex-1 text-sm text-dream-muted">Any thread colours</span>
+                <span className="min-w-0 flex-1 text-sm text-dream-muted">
+                  {decoration === "embroidery" ? "Any thread colours" : "Full colour"}
+                </span>
               )}
               <button
                 type="button"
@@ -269,7 +256,7 @@ export function DetailedQuote({
             </div>
           ))}
           {isScreen && <p className="text-[14px] text-dream-muted">Ink colours in each print.</p>}
-          {prints.length < MAX_LOCATIONS && (
+          {prints.length < MAX_PRINTS && (
             <button
               type="button"
               onClick={addPrint}

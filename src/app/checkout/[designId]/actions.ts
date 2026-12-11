@@ -5,15 +5,11 @@ import { calcTax, isProvinceCode } from "@/lib/pricing/tax";
 import { roundCents, formatCAD } from "@/lib/money";
 import { sendOrderStatusEmail, notifyJulian } from "@/lib/notify";
 import { rushFee } from "@/lib/pricing/rush";
-import { rushTierFee } from "@/lib/pricing/decorationPricing";
+import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
 import { loadStandardWindow, placementTurnaround, writeTurnaround } from "@/lib/orders/turnaroundServer";
-import {
-  curveForProduct,
-  priceFromCurveForPrints,
-  allowedCurveDecorations,
-  decorationForMethodSlug,
-  defaultDecoration,
-} from "@/lib/pricing/quote";
+import { colourCountFromText } from "@/lib/pricing/quote";
+import { decorationForMethodSlug, priceJob, type QuotePrint } from "@/lib/pricing/recipe";
+import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
 import { resolveCheckoutAuth } from "./context";
 import { isUnderMinimum, minimumOrderMessage } from "@/lib/orders/minimum";
 import { getMinimumOrderQty } from "@/lib/orders/minimumServer";
@@ -285,7 +281,7 @@ export async function placeOrderAction(
   const snap = (design.price_snapshot ?? {}) as StoredSnapshot;
 
   // One line item per garment colourway. Built up front because the combined
-  // quantity across colourways is what the quantity-break curve prices against.
+  // quantity across colourways is what the job is priced at.
   const rawColorways = (design.colorways ?? []) as StoredColorway[];
   const legacySizes = (design.size_quantities ?? {}) as Record<string, number>;
   const legacyColour = (design.colour ?? {}) as { name?: string; hex?: string | null };
@@ -316,40 +312,20 @@ export async function placeOrderAction(
   const minQty = await getMinimumOrderQty();
   if (isUnderMinimum(combinedQty, minQty)) return { error: minimumOrderMessage(combinedQty, minQty) };
 
-  // Product pricing inputs + the design's decoration method (and the product's
-  // allowed methods, for the curve-decoration fallback below).
+  // What the product costs, and how this design is decorated.
   const { data: product } = design.product_id
     ? await service
         .from("products")
         .select(
-          "name, lead_time_days, wholesale_cost, base_price, markup_type, markup_value, pricing_rules, allowed_decoration_method_ids"
+          "name, lead_time_days, wholesale_cost, allowed_decoration_method_ids"
         )
         .eq("id", design.product_id)
         .single()
     : { data: null };
 
-  const methodIds = [
-    ...(design.decoration_method_id ? [design.decoration_method_id] : []),
-    ...((product?.allowed_decoration_method_ids ?? []) as string[]),
-  ];
-  const { data: methods } = methodIds.length
-    ? await service
-        .from("decoration_methods")
-        .select("id, slug, setup_fee, per_unit_cost, per_color_cost")
-        .in("id", methodIds)
-    : {
-        data: [] as {
-          id: string;
-          slug: string;
-          setup_fee: number;
-          per_unit_cost: number;
-          per_color_cost: number;
-        }[],
-      };
-  const selectedMethod = methods?.find((m) => m.id === design.decoration_method_id) ?? null;
-  const allowedSlugs = ((product?.allowed_decoration_method_ids ?? []) as string[])
-    .map((id) => methods?.find((m) => m.id === id)?.slug)
-    .filter((s): s is string => !!s);
+  const { data: method } = design.decoration_method_id
+    ? await service.from("decoration_methods").select("slug").eq("id", design.decoration_method_id).maybeSingle()
+    : { data: null };
 
   // The prints the designer priced with: one per decorated ZONE, each with its
   // OWN colour count, because Julian charges each print separately. A side can
@@ -362,62 +338,23 @@ export async function placeOrderAction(
   // carried per-spot colours, which reproduces the old whole-job pricing.
   const inkColours = Math.max(1, Number(snap.inkColours ?? 1) || 1);
   const spots = (snap.decorationSpots ?? []).filter((s) => s.location || s.view);
-  const prints: { colours: number }[] = spots.length
-    ? spots.map((s) => {
-        const n = parseInt(String(s.colours ?? "").replace(/^~/, ""), 10);
-        return { colours: Number.isFinite(n) && n > 0 ? n : inkColours };
-      })
+  const prints: QuotePrint[] = spots.length
+    ? spots.map((s) => ({ colours: colourCountFromText(s.colours, inkColours) }))
     : [{ colours: inkColours }];
-  const qty = Math.max(combinedQty, 1);
 
-  // Recompute the per-unit price exactly the way the designer's `jobPrice` does:
-  // the product's all-inclusive customer curve when it has one and the method
-  // maps onto it (curve jobs carry no separate setup), else the cost-plus
-  // platform engine off server-loaded wholesale/markup.
-  const productPricing = product
-    ? {
-        wholesale_cost: product.wholesale_cost,
-        base_price: product.base_price,
-        markup_type: product.markup_type,
-        markup_value: product.markup_value,
-        pricing_rules: product.pricing_rules,
-      }
-    : null;
-
-  let unitPrice = 0;
-  let setup = 0;
-  if (productPricing) {
-    const curve = curveForProduct(productPricing);
-    let decoration = decorationForMethodSlug(selectedMethod?.slug);
-    let pricedFromCurve = false;
-    if (curve) {
-      // The designer only offers curve-priceable methods; if the stored method
-      // cannot price on the curve, fall back to the first allowed curve
-      // decoration (matching allowedCurveDecorations / priceableMethods[0]).
-      if (!decoration || !(curve.breaks[decoration]?.length)) {
-        const allowed = allowedCurveDecorations(curve, allowedSlugs.length ? allowedSlugs : null);
-        decoration = allowed[0] ?? defaultDecoration(curve);
-      }
-      const r = priceFromCurveForPrints(curve, { qty, prints, decoration });
-      if (r.available) {
-        unitPrice = roundCents(r.perUnit);
-        setup = 0;
-        pricedFromCurve = true;
-      }
-    }
-    if (!pricedFromCurve) {
-      // The product lost its price list between design and checkout. Trust the
-      // snapshot the customer was actually shown rather than a cost-plus guess,
-      // which historically came in far under cost.
-      unitPrice = Number(snap.unitPrice ?? 0);
-      setup = Number(snap.setupTotal ?? 0);
-    }
-  } else {
-    // No product to reprice against (product deleted): the stored estimate is
-    // the best available basis.
-    unitPrice = Number(snap.unitPrice ?? 0);
-    setup = Number(snap.setupTotal ?? 0);
-  }
+  // Price it here, the way the designer does, off the live recipe. Setup and
+  // shipping are inside the per-piece price, so there is no setup line.
+  const pricing = product ? pricingForProduct(product, await getPricingContext()) : null;
+  const unitPrice = pricing
+    ? priceJob(pricing, {
+        qty: Math.max(combinedQty, 1),
+        prints,
+        decoration: decorationForMethodSlug(method?.slug) ?? pricing.decorations[0],
+      }).perUnit
+    : // The product was deleted or lost its price since the design was saved:
+      // honour the estimate the customer was shown.
+      Number(snap.unitPrice ?? 0);
+  const setup = pricing ? 0 : Number(snap.setupTotal ?? 0);
 
   // Combined-quantity per-unit price applied to each colourway's own quantity,
   // matching the designer's grand subtotal (round per line, then sum).

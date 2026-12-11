@@ -8,6 +8,8 @@ import ShopByCategories from "@/components/ShopByCategories";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
 import Testimonials from "@/components/Testimonials";
+import { priceTags } from "@/lib/pricing";
+import { getQuickQuotePricing } from "@/lib/pricing/recipeServer";
 
 const SITE_URL = "https://www.dreamhouseprinting.com";
 
@@ -51,7 +53,8 @@ const LOCAL_BUSINESS_LD = {
   // Testimonials still render on-page (see <Testimonials />) for conversion.
 };
 
-export default function Home() {
+export default async function Home() {
+  const quickQuotePricing = await getQuickQuotePricing();
   return (
     <main className="min-h-screen bg-dream-cream">
       <script
@@ -153,8 +156,8 @@ export default function Home() {
 
       <HowItWorks />
       <BrandStrip />
-      <ShopByCategories />
-      <QuoteCard />
+      <ShopByCategories prices={priceTags(quickQuotePricing)} />
+      <QuoteCard pricing={quickQuotePricing} />
       <BehindTheScenes />
       <Testimonials />
       <SiteFooter />

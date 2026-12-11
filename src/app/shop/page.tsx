@@ -16,8 +16,11 @@ import {
   ShopQtyControl,
 } from "@/components/storefront/ShopQuantity";
 import { EmptyState } from "@/components/ui";
-import { shopPrice } from "@/lib/pricing/quote";
+import { byShopPrice } from "@/lib/pricing/quote";
 import { cn } from "@/lib/cn";
+
+/** Price sorts compare the cards at their default quantity (ShopQuantity). */
+const SORT_QTY = 25;
 
 interface ShopSearchParams {
   category?: string;
@@ -168,9 +171,9 @@ async function DefaultView({ sort }: { sort?: string }) {
   const fetched = await getActiveProducts({ sort: dbSort, limit: 48 });
   const allProducts =
     sort === "price-asc"
-      ? [...fetched].sort((a, b) => shopPrice(a).amount - shopPrice(b).amount)
+      ? [...fetched].sort(byShopPrice("asc", SORT_QTY))
       : sort === "price-desc"
-        ? [...fetched].sort((a, b) => shopPrice(b).amount - shopPrice(a).amount)
+        ? [...fetched].sort(byShopPrice("desc", SORT_QTY))
         : fetched;
   const empty = allProducts.length === 0;
 
@@ -224,9 +227,9 @@ async function FilteredView({
   // Price sorts run on the computed "from" price (not a stored column).
   const products =
     sort === "price-asc"
-      ? [...fetched].sort((a, b) => shopPrice(a).amount - shopPrice(b).amount)
+      ? [...fetched].sort(byShopPrice("asc", SORT_QTY))
       : sort === "price-desc"
-        ? [...fetched].sort((a, b) => shopPrice(b).amount - shopPrice(a).amount)
+        ? [...fetched].sort(byShopPrice("desc", SORT_QTY))
         : fetched;
 
   const heading = search

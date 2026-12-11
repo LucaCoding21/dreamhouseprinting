@@ -3,7 +3,8 @@
  * server actions. Kept out of actions.ts because a "use server" module may only
  * export async functions.
  */
-import type { OrderStatus, ProductColourJson, QuoteDecoration, ProductQuoteCurveJson } from "@/lib/db/rows";
+import type { OrderStatus, ProductColourJson } from "@/lib/db/rows";
+import type { ProductPricing } from "@/lib/pricing/recipe";
 import type { DecorationSpot } from "../actions";
 
 /**
@@ -41,10 +42,8 @@ export interface CatalogProduct {
   /** Full colour rows (hex + per-view blank images) so the line can show the
    *  exact supplier blank, same as the order detail's left rail. */
   colours: ProductColourJson[];
-  /** Customer price curve, when the product has one (drives the suggested price). */
-  curve: ProductQuoteCurveJson | null;
-  /** Curve axes this product actually offers. */
-  decorations: QuoteDecoration[];
+  /** Customer prices, which fill in the line price. Null = type it by hand. */
+  pricing: ProductPricing | null;
   /** Decoration methods allowed on this product (id + slug + label). */
   methods: { id: string; name: string; slug: string }[];
 }

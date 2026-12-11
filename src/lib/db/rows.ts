@@ -1,4 +1,5 @@
 import type { Database } from "./types";
+import type { ProductPricing } from "@/lib/pricing/recipe";
 
 /** Convenience aliases for table rows, so app code reads `ProductRow` not the deep generic. */
 type T = Database["public"]["Tables"];
@@ -50,32 +51,11 @@ export interface PrintAreaPositionJson {
   height: number;
 }
 
-/** Decoration types the storefront Detailed Quote can price (mirrors lib/pricing.ts). */
-export type QuoteDecoration = "screen" | "embroidery";
-/** One quantity break: `price` (CAD/unit) applies from `minQty` up to the next break. */
-export interface QuotePriceBreak {
-  minQty: number;
-  price: number;
-}
-/**
- * Per-product pricing curve stored on `products.pricing_rules.quote`. Drives the
- * product-page Detailed Quote only (the platform engine / designer use markup).
- * Seeded from lib/pricing.ts and editable in the admin product editor.
- */
-export interface ProductQuoteCurveJson {
-  /** Decorations this product offers; the first is the default. */
-  decorations: QuoteDecoration[];
-  /** Absolute $/unit by quantity, per decoration, the bulk tiers Julian edits. */
-  breaks: Partial<Record<QuoteDecoration, QuotePriceBreak[]>>;
-}
+/** Decoration types customers can be priced for (see lib/pricing/recipe.ts). */
+export type QuoteDecoration = "screen" | "dtf" | "embroidery";
 
-export type PricingProfileRow = T["pricing_profiles"]["Row"];
-
-/** One-time setup fee per decoration (digitizing / screens). Informational: already
- *  folded into `tiers`; surfaced so invoices can itemize it later. */
-export type PricingProfileSetupJson = Partial<Record<QuoteDecoration, number>>;
-/** Validated all-inclusive $/unit tiers per decoration, calibrated at `ref_wholesale`. */
-export type PricingProfileTiersJson = Partial<Record<QuoteDecoration, QuotePriceBreak[]>>;
+/** A product with its customer prices worked out (see lib/pricing/recipeServer.ts). */
+export type PricedProductRow = ProductRow & { pricing: ProductPricing | null };
 
 /** The three static note fields on the admin order detail (orders.production_notes). */
 export interface ProductionNotesJson {

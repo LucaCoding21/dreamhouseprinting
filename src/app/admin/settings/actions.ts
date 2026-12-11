@@ -7,12 +7,13 @@ import { mergeCheckoutSettings, type CheckoutSettings } from "@/lib/checkoutSett
 import { mergeAddonSettings, type AddonSettings } from "@/lib/addonSettings";
 import { mergePaymentSettings, type PaymentSettings } from "@/lib/paymentSettings";
 import { MINIMUM_ORDER_TAG } from "@/lib/orders/minimumServer";
+import { PRICING_RECIPE_TAG } from "@/lib/pricing/recipeServer";
 import { mergeBusinessSettings, type BusinessSettings } from "@/lib/businessSettings";
 import {
-  mergeDecorationPricing,
-  DECORATION_PRICING_SETTINGS_KEY,
-  type DecorationPricingSettings,
-} from "@/lib/pricing/decorationPricing";
+  mergeTurnaroundSettings,
+  TURNAROUND_SETTINGS_KEY,
+  type TurnaroundSettings,
+} from "@/lib/pricing/turnaroundSettings";
 import type { Json, Database } from "@/lib/db/types";
 
 type DecorationMethodUpdate = Database["public"]["Tables"]["decoration_methods"]["Update"];
@@ -47,6 +48,8 @@ export async function updateDecorationMethodAction(
   const { error } = await service.from("decoration_methods").update(patch).eq("id", id);
   if (error) return { error: error.message };
 
+  // Turning a method off takes its prices off every product.
+  updateTag(PRICING_RECIPE_TAG);
   revalidatePath("/admin/settings");
   revalidatePath("/services");
   revalidatePath("/design");
@@ -136,22 +139,21 @@ export async function updateBusinessSettingsAction(
   return { ok: true };
 }
 
-export async function updateDecorationPricingAction(
-  settings: DecorationPricingSettings
+export async function updateTurnaroundSettingsAction(
+  settings: TurnaroundSettings
 ): Promise<{ ok?: boolean; error?: string }> {
   await requirePermission("settings.manage");
   const service = requireSupabaseServiceClient();
 
-  // Normalize through the merge so a bad row can't corrupt live pricing.
-  const clean = mergeDecorationPricing(settings);
+  // Normalize through the merge so a bad row can't break the rush box.
+  const clean = mergeTurnaroundSettings(settings);
   const { error } = await service
     .from("settings")
-    .upsert({ key: DECORATION_PRICING_SETTINGS_KEY, value: asJson(clean) }, { onConflict: "key" });
+    .upsert({ key: TURNAROUND_SETTINGS_KEY, value: asJson(clean) }, { onConflict: "key" });
   if (error) return { error: error.message };
 
   revalidatePath("/admin/settings");
-  // These charges feed the admin order editor and the designer's live estimate;
-  // the standard turnaround shows in the cart's rush box.
+  // The window shows on orders and in the designer, rush options in the cart.
   revalidatePath("/admin/orders", "layout");
   revalidatePath("/design", "layout");
   revalidatePath("/cart");

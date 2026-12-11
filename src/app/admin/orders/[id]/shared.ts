@@ -5,15 +5,11 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/use-toast";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { defaultDecoration, priceFromCurve, priceFromCurveForPrints } from "@/lib/pricing/quote";
-import {
-  embroiderySizeSurcharge,
-  type DecorationPricingSettings,
-} from "@/lib/pricing/decorationPricing";
+import type { ProductPricing } from "@/lib/pricing/recipe";
+import type { StandardWindow } from "@/lib/orders/turnaround";
 import { uploadProofsAction } from "../actions";
 import type { DecorationSpot } from "../actions";
 import type { LineProductionStatus } from "@/lib/lineProduction";
-import type { Json } from "@/lib/db/types";
 import type {
   OrderRow,
   LineItemRow,
@@ -23,8 +19,6 @@ import type {
   ProfileRow,
   OrderStatus,
   ProductColourJson,
-  ProductQuoteCurveJson,
-  QuoteDecoration,
 } from "@/lib/db/rows";
 
 export interface OrderProduct {
@@ -35,8 +29,8 @@ export interface OrderProduct {
   ss_style_id: string | null;
   /** Per-colour S&S blank images, for pulling the exact blank garment per line. */
   colours: ProductColourJson[] | null;
-  /** Customer price curve (`pricing_rules.quote`), the source for line repricing. */
-  pricing_rules: Json | null;
+  /** Customer prices, the source for line repricing. Null = no price. */
+  pricing: ProductPricing | null;
   /** Print areas with per-garment-size limits, the artist's reference when a
    *  run spans sizes (Youth/XS prints smaller than 3XL). */
   printAreas?: { name: string; sizeLimits: { label: string; maxWidthIn: number; maxHeightIn: number }[] }[];
@@ -50,8 +44,8 @@ export interface Detail {
   products: OrderProduct[];
   proofs: ProofRow[];
   activity: OrderActivityRow[];
-  /** Admin-tuned decoration surcharges (settings key "decoration_pricing"). */
-  decorationPricing: DecorationPricingSettings;
+  /** The shop's standard ready window in business days. */
+  standardWindow: StandardWindow;
 }
 
 export interface Can {
@@ -99,7 +93,7 @@ export interface ItemState {
   /** Stale-price nudge from a product swap; null once applied or dismissed. */
   priceSuggestion: { unit: number; qty: number } | null;
   /**
-   * The unit price on this line was just recomputed from the product's curve
+   * The unit price on this line was just recomputed from the product's prices
    * after a pricing-relevant edit (sizes, colours, prints). Display-only, so the
    * admin can see the number is suggested; typing over the price clears it.
    */
@@ -150,109 +144,6 @@ export function relativeTime(iso: string): string {
 }
 
 export const itemQty = (it: ItemState) => it.sizes.reduce((a, [, q]) => a + (q > 0 ? q : 0), 0);
-
-/* ------------------------- line price recalculation ------------------------- */
-
-export interface LinePriceSuggestion {
-  /** Suggested per-unit price, rounded to cents. */
-  unit: number;
-  /** Quantity the tier was read at (combined across the lines sharing the design). */
-  qty: number;
-  /** Curve axis the price came off. */
-  decoration: QuoteDecoration;
-  /** One-time fees that are configured but deliberately NOT in the unit price. */
-}
-
-/** A colour count typed by hand or pre-filled by the designer ("~3", "Full colour"). */
-function spotColours(raw: string): number {
-  const n = parseInt(raw.replace(/^~/, ""), 10);
-  return Number.isFinite(n) && n > 0 ? n : 1;
-}
-
-/**
- * What this line should cost per piece, off the product's customer curve.
- *
- * Priced PER PRINT and summed, not as one decoration for the whole line:
- *
- *   unit = base tier price for the first print's decoration, at the combined
- *          quantity across every line on the order sharing this design
- *        + for each print after the first, that print's OWN extra-location rate
- *        + a colour surcharge for each SCREEN print, on its own colour count
- *        + the embroidery size adder for each embroidery print
- *
- * The line used to be priced as a single decoration: if any print was
- * embroidery the whole line went on the embroidery curve, so a screen print
- * added to an embroidered line was charged at embroidery rates and its ink
- * colours came out free (colour surcharge is screen-only). Summing per print
- * also matches how the home-page quick quote has priced multi-print jobs since
- * 2026-07-27, and how Julian described quoting: each print adds its own setup
- * and its own per-piece cost.
- *
- * Single-print lines are unaffected. Multi-print SCREEN lines go up, because
- * colours are now charged per print instead of once at the highest count.
- *
- * There is no setup line to add on top: the price list already collects it in
- * the low quantity tiers (see lib/pricing/decorationPricing).
- *
- * Returns null when the product has no curve, or the curve cannot price this
- * config, in which case the stored price is left exactly as it is.
- */
-export function suggestLineUnitPrice(
-  curve: ProductQuoteCurveJson | null,
-  spots: DecorationSpot[],
-  qty: number,
-  settings: DecorationPricingSettings,
-): LinePriceSuggestion | null {
-  if (!curve || qty <= 0) return null;
-
-  /** The decoration a print is priced on, narrowed to what the curve offers. */
-  const decorationFor = (spot: DecorationSpot): QuoteDecoration => {
-    const wanted: QuoteDecoration = /embroider/i.test(spot.type) ? "embroidery" : "screen";
-    if (curve.breaks[wanted]?.length) return wanted;
-    const other: QuoteDecoration = wanted === "embroidery" ? "screen" : "embroidery";
-    return curve.breaks[other]?.length ? other : defaultDecoration(curve);
-  };
-
-  // A line with no prints yet still has a garment price to show.
-  if (spots.length === 0) {
-    const decoration = defaultDecoration(curve);
-    const bare = priceFromCurve(curve, { qty, colours: 1, locations: 1, decoration }, settings);
-    return bare.available
-      ? { unit: Math.round(bare.perUnit * 100) / 100, qty, decoration }
-      : null;
-  }
-
-  const decorations = spots.map(decorationFor);
-  const primary = decorations[0];
-
-  // Shared with the designer, cart and order placement so the three can't drift.
-  const priced = priceFromCurveForPrints(
-    curve,
-    {
-      qty,
-      decoration: primary,
-      prints: spots.map((sp, i) => ({ colours: spotColours(sp.colours), decoration: decorations[i] })),
-    },
-    settings,
-  );
-  if (!priced.available) return null;
-
-  let unit = priced.perUnit;
-
-  // Embroidery is also charged by stitch area, per embroidered print. Only the
-  // admin sheet carries real measurements, so this lives here, not in the
-  // shared pricer.
-  for (let i = 0; i < spots.length; i++) {
-    if (decorations[i] !== "embroidery") continue;
-    unit += embroiderySizeSurcharge(
-      parseFloat(spots[i].widthIn) || 0,
-      parseFloat(spots[i].heightIn) || 0,
-      settings,
-    );
-  }
-
-  return { unit: Math.round(unit * 100) / 100, qty, decoration: primary };
-}
 
 /**
  * What does this order need from Julian right now? Drives the command header's

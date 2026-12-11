@@ -4,7 +4,7 @@ import React from "react";
 import { fmtDaysRange } from "@/lib/orders/turnaround";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { rushTierFee, type RushTier } from "@/lib/pricing/decorationPricing";
+import { rushTierFee, type RushTier } from "@/lib/pricing/turnaroundSettings";
 import { RushDatePicker } from "@/components/RushDatePicker";
 
 /** Which rush ask the customer made: nothing, a target date, or a priced tier. */

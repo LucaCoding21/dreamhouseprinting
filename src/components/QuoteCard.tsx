@@ -24,14 +24,14 @@ import {
 import { hasMinimum, isUnderMinimum, minimumOrderMessage, qtyFloor } from "@/lib/orders/minimum";
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
 import {
-  AVAILABLE_DECORATIONS,
   calculateQuoteForPrints,
-  DECORATION,
   roundDisplayPrice,
-  type Decoration,
   type PricedProduct,
   type PrintPriceLine,
+  type QuickQuotePricing,
 } from "@/lib/pricing";
+import { DECORATION_LABEL } from "@/lib/pricing/recipe";
+import type { QuoteDecoration as Decoration } from "@/lib/db/rows";
 import AnimatedPrice from "./AnimatedPrice";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -199,7 +199,7 @@ const FORM_STEPS = [
 type StepIndex = 0 | 1 | 2;
 type Phase = "calc" | "form";
 
-export default function QuoteCard() {
+export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
   const minQty = useMinimumOrder();
   const [phase, setPhase] = useState<Phase>("calc");
 
@@ -346,33 +346,24 @@ export default function QuoteCard() {
   }, [phase, step]);
 
   // ---- Pricing (always derived from the calculator selection) ----
-  const priced = calcProduct === "other" ? null : calcProduct;
-  const availableDecos = priced ? AVAILABLE_DECORATIONS[priced] : [];
+  const productPricing = calcProduct === "other" ? null : pricing[calcProduct];
+  // Only a garment that has a price is quoted here; the rest go to the form.
+  const priced = calcProduct !== "other" && productPricing ? calcProduct : null;
+  const availableDecos: Decoration[] = productPricing?.decorations ?? [];
   // Use a decoration that's actually valid for the current product. If the
-  // selected one isn't offered (e.g. switched to a hat), fall back to default.
-  const effDecoration: Decoration = priced
-    ? availableDecos.includes(decoration)
-      ? decoration
-      : DECORATION[priced]
-    : "screen";
-
-  // Keep the decoration pills in sync when the product changes under them.
-  useEffect(() => {
-    if (priced && !AVAILABLE_DECORATIONS[priced].includes(decoration)) {
-      setDecoration(DECORATION[priced]);
-    }
-  }, [priced, decoration]);
+  // selected one isn't offered (e.g. switched to a hat), fall back to its first.
+  const effDecoration: Decoration = availableDecos.includes(decoration)
+    ? decoration
+    : (availableDecos[0] ?? "screen");
 
   const isScreen = priced !== null && effDecoration === "screen";
   // The hoodie diagram tints one letter per colour, so it follows the busiest
   // print in the list.
   const colorCount = prints.reduce((max, p) => Math.max(max, p.colors), 0);
   const qtyNum = Math.max(0, parseInt(quantity, 10) || 0);
-  const quote = priced
-    ? calculateQuoteForPrints(priced, qtyNum, prints, effDecoration)
-    : null;
-  const perUnit = quote?.available ? quote.perUnit : 0;
-  const calcLines = quote?.available ? quote.lines : [];
+  const quote = calculateQuoteForPrints(productPricing, qtyNum, prints, effDecoration);
+  const perUnit = quote.available ? quote.perUnit : 0;
+  const calcLines = quote.lines;
 
   // "other" isn't a real SKU, so the form keeps the product picker; priced
   // products lock it (it's shown in the summary banner instead).
@@ -387,11 +378,9 @@ export default function QuoteCard() {
   const effectiveQty = formQty > 0 ? formQty : qtyNum;
   // The form edits the same prints list, so its price is the same calculation
   // against the live quantity.
-  const formQuote = priced
-    ? calculateQuoteForPrints(priced, effectiveQty, prints, effDecoration)
-    : null;
-  const formPerUnit = formQuote?.available ? formQuote.perUnit : 0;
-  const formLines = formQuote?.available ? formQuote.lines : [];
+  const formQuote = calculateQuoteForPrints(productPricing, effectiveQty, prints, effDecoration);
+  const formPerUnit = formQuote.available ? formQuote.perUnit : 0;
+  const formLines = formQuote.lines;
 
   const update = <K extends keyof QuoteFormData>(key: K, value: QuoteFormData[K]) =>
     setData((d) => ({ ...d, [key]: value }));
@@ -530,8 +519,8 @@ export default function QuoteCard() {
           colors: line.colors,
           perUnit: Number(line.perUnit.toFixed(2)),
           base: Number(line.base.toFixed(2)),
-          locationSurcharge: Number(line.locationSurcharge.toFixed(2)),
-          colourSurcharge: Number(line.colourSurcharge.toFixed(2)),
+          setup: Number(line.setup.toFixed(2)),
+          printing: Number(line.printing.toFixed(2)),
         })),
         total: displayPerUnit * submitQty,
       };
@@ -603,7 +592,7 @@ export default function QuoteCard() {
               colorCount={colorCount}
               perUnit={perUnit}
               qtyNum={qtyNum}
-              isContact={calcProduct === "other"}
+              isContact={!priced}
               onLockIn={lockIn}
             />
           ) : (
@@ -630,7 +619,9 @@ export default function QuoteCard() {
                       prints={prints}
                       setPrints={setPrints}
                       lines={formLines}
-                      decoration={data.printMethod === "embroidery" ? "embroidery" : "screen"}
+                      decoration={
+                        data.printMethod === "embroidery" || data.printMethod === "dtf" ? data.printMethod : "screen"
+                      }
                       productLabel={
                         CALC_PRODUCTS.find((o) => o.value === calcProduct)?.label ?? "Item"
                       }
@@ -712,7 +703,7 @@ export default function QuoteCard() {
                         ? `≈ $${(roundDisplayPrice(formPerUnit) * effectiveQty).toLocaleString()} total · `
                         : ""}
                       {effectiveQty} {CALC_PRODUCTS.find((o) => o.value === calcProduct)?.label ?? "items"}
-                      {priced ? ` · ${effDecoration === "embroidery" ? "embroidery" : "screen print"}` : ""}
+                      {priced ? ` · ${effDecoration === "dtf" ? "DTF" : DECORATION_LABEL[effDecoration].toLowerCase()}` : ""}
                       {priced && prints.length > 0
                         ? ` · ${prints.length} ${prints.length === 1 ? "print" : "prints"}`
                         : ""}
@@ -801,10 +792,6 @@ function Calculator({
   onLockIn: () => void;
 }) {
   const minQty = useMinimumOrder();
-  const DECORATION_LABEL: Record<Decoration, string> = {
-    screen: "Screen print",
-    embroidery: "Embroidery",
-  };
   const productLabel =
     CALC_PRODUCTS.find((o) => o.value === calcProduct)?.label ?? "Item";
   // Step numbers are assigned in render order and skip sections that don't
@@ -968,21 +955,11 @@ function PillField({
 /* ---------- Prints editor (shared by the calculator and the form) ---------- */
 
 // Builds the "how this adds up" line under one print row. The first print
-// carries the garment + its decoration; every print after it adds the
-// extra-location surcharge plus its own colour surcharge.
-function printLineText(
-  line: PrintPriceLine,
-  productLabel: string,
-  colourNoun: string,
-): string {
-  const bits: string[] = [
-    line.base > 0 ? `${productLabel.toLowerCase()} + this print` : "extra location",
-  ];
-  if (line.colourSurcharge > 0)
-    bits.push(`${colourNoun} +$${line.colourSurcharge.toFixed(2)}`);
-  else if (line.colors > 1) bits.push(`${colourNoun} included`);
-  const sign = line.base > 0 ? "" : "+ ";
-  return `${sign}$${line.perUnit.toFixed(2)} / item (${bits.join(", ")})`;
+// carries the garment; every print after it only adds itself.
+function printLineText(line: PrintPriceLine, productLabel: string): string {
+  return line.base > 0
+    ? `$${line.perUnit.toFixed(2)} / item (${productLabel.toLowerCase()} + this print)`
+    : `+ $${line.perUnit.toFixed(2)} / item (this print)`;
 }
 
 function PrintsEditor({
@@ -1006,7 +983,6 @@ function PrintsEditor({
   step?: number;
 }) {
   const colourLabel = decoration === "embroidery" ? "Thread colors" : "Ink colors";
-  const colourNoun = decoration === "embroidery" ? "thread colors" : "colors";
   const used = prints.map((p) => p.location);
   const canAdd = prints.length < PRINT_LOCATIONS.length;
 
@@ -1109,29 +1085,31 @@ function PrintsEditor({
 
               {/* Label on its own line so the whole chip set stays together on
                   one row; inline, the label ate enough width to orphan "5+". */}
-              <div className="mt-4">
-                {/* Sentence case, no letter-spacing: matches the numbered step
-                    labels above instead of shouting in stretched caps. */}
-                <span className="block text-[14px] font-semibold text-dream-ink/55">
-                  {colourLabel}
-                </span>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  {PRINT_COLOR_CHOICES.map((n) => (
-                    <PillButton
-                      key={n}
-                      compact
-                      active={print.colors === n}
-                      onClick={() => setAt(i, { colors: n })}
-                    >
-                      {printColorLabel(n)}
-                    </PillButton>
-                  ))}
+              {decoration !== "dtf" && (
+                <div className="mt-4">
+                  {/* Sentence case, no letter-spacing: matches the numbered step
+                      labels above instead of shouting in stretched caps. */}
+                  <span className="block text-[14px] font-semibold text-dream-ink/55">
+                    {colourLabel}
+                  </span>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {PRINT_COLOR_CHOICES.map((n) => (
+                      <PillButton
+                        key={n}
+                        compact
+                        active={print.colors === n}
+                        onClick={() => setAt(i, { colors: n })}
+                      >
+                        {printColorLabel(n)}
+                      </PillButton>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {line && (
                 <p className="mt-4 border-t border-dream-ink/10 pt-3 text-[12px] font-semibold sm:text-[14px] text-dream-ink/60 tabular-nums">
-                  {printLineText(line, productLabel, colourNoun)}
+                  {printLineText(line, productLabel)}
                 </p>
               )}
             </div>

@@ -8,12 +8,15 @@ import { Input } from "@/components/ui/Input";
 import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { startingFromCurve } from "@/lib/pricing/quote";
+import { shopUnitPrice } from "@/lib/pricing/quote";
 import type { CatalogProduct } from "./shared";
+
+/** Quantity the cards quote at, same as the shop's default. */
+const PICKER_QTY = 25;
 
 /**
  * Visual product picker for a manual-order line: searchable card grid with the
- * blank photo, brand/style and the shop's "as low as" price, instead of a bare
+ * blank photo, brand/style and the shop's price at 25 pieces, instead of a bare
  * <select>. Staff see the same garment the customer would.
  */
 export function ProductPickerDialog({
@@ -93,9 +96,7 @@ export function ProductPickerDialog({
               // First colour with a front photo; hidden products may have none.
               const img =
                 p.colours.find((c) => c.images?.front)?.images?.front ?? null;
-              // startingFromCurve returns 0 for an unpriceable curve, so a
-              // falsy price means "no pricing" either way.
-              const price = p.curve ? startingFromCurve(p.curve) : 0;
+              const price = shopUnitPrice(p.pricing, PICKER_QTY);
               const selected = p.id === currentId;
               return (
                 <button
@@ -134,9 +135,9 @@ export function ProductPickerDialog({
                       {p.colours.length > 0 && `, ${p.colours.length} colours`}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      {price > 0 ? (
+                      {price !== null ? (
                         <span className="text-xs font-semibold text-dream-ink">
-                          as low as {formatCAD(price)}
+                          {formatCAD(price)} at {PICKER_QTY}
                         </span>
                       ) : (
                         <Badge variant="warn">No pricing</Badge>

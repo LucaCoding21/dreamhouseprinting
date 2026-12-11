@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
-import { getAdminProduct, getAllCategories, getAllDecorationMethods, getPricingProfileRows } from "@/lib/admin/queries";
+import { getAdminProduct, getAllCategories, getAllDecorationMethods } from "@/lib/admin/queries";
+import { getPricingContext } from "@/lib/pricing/recipeServer";
 import { ProductEditor } from "./ProductEditor";
 
 export const metadata = { title: "Edit product | Admin" };
@@ -12,12 +13,12 @@ export default async function AdminProductEditPage({
 }) {
   const { id } = await params;
 
-  const [, loaded, categories, methods, profiles] = await Promise.all([
+  const [, loaded, categories, methods, { recipe }] = await Promise.all([
     requirePermission("products.manage"),
     getAdminProduct(id),
     getAllCategories(),
     getAllDecorationMethods(),
-    getPricingProfileRows(),
+    getPricingContext(),
   ]);
   if (!loaded) notFound();
 
@@ -27,7 +28,7 @@ export default async function AdminProductEditPage({
       printAreas={loaded.printAreas}
       categories={categories}
       methods={methods}
-      profiles={profiles}
+      recipe={recipe}
     />
   );
 }

@@ -8,17 +8,11 @@ import {
   getCategories,
   getActiveDecorationMethods,
 } from "@/lib/db/catalog";
-import type { ProductSizeJson, ProductPhotoJson, ProductQuoteCurveJson } from "@/lib/db/rows";
+import type { ProductSizeJson, ProductPhotoJson } from "@/lib/db/rows";
 import { enabledColours } from "@/lib/productImage";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { loadStandardWindow } from "@/lib/orders/turnaroundServer";
-import {
-  shopPrice,
-  curveForProduct,
-  startingFromCurve,
-  allowedCurveDecorations,
-  decorationForMethodSlug,
-} from "@/lib/pricing/quote";
+import { decorationForMethodSlug } from "@/lib/pricing/recipe";
 import { ProductGallery } from "./ProductGallery";
 import { ProductCard } from "@/components/storefront/ProductCard";
 import { HelpPrompt } from "@/components/support/HelpPrompt";
@@ -111,35 +105,21 @@ export default async function ProductDetailPage({
   // "You might also like", other active products, current one removed.
   const related = listing.filter((p) => p.id !== product.id).slice(0, 5);
 
-  const quoteCurve =
-    ((product.pricing_rules as { quote?: ProductQuoteCurveJson } | null)?.quote ??
-      null) as ProductQuoteCurveJson | null;
-
   // Decoration methods this product actually offers customers: the admin's
-  // per-product toggles (allowed_decoration_method_ids), and, when the product
-  // is curve-priced, only methods the curve can price (mirrors the designer).
+  // per-product toggles, narrowed to the ones with prices (as in the designer).
   const [methods, standardTurnaround] = await Promise.all([
     getActiveDecorationMethods(),
     // The shop-wide ready window, the same promise the order page makes.
     loadStandardWindow(requireSupabaseServiceClient()),
   ]);
   const allowedIds = new Set((product.allowed_decoration_method_ids ?? []) as string[]);
-  const allowedSlugs = methods.filter((m) => allowedIds.has(m.id)).map((m) => m.slug);
-  const curve = curveForProduct(product);
-  const offeredDecorations = curve ? allowedCurveDecorations(curve, allowedSlugs) : null;
   const offeredMethodNames = methods
     .filter((m) => allowedIds.has(m.id))
     .filter((m) => {
-      if (!curve) return true;
       const d = decorationForMethodSlug(m.slug);
-      return d !== null && (curve.breaks[d] ?? []).length > 0;
+      return d !== null && !!product.pricing?.decorations.includes(d);
     })
     .map((m) => m.name);
-
-  const starting =
-    curve && offeredDecorations
-      ? { amount: startingFromCurve(curve, offeredDecorations), label: "as low as" as const }
-      : shopPrice(product);
 
   // "Back to shop" returns to the listing the user came from (carried via ?from=,
   // so it preserves their category / search / sort). Only trust internal /shop
@@ -258,9 +238,7 @@ export default async function ProductDetailPage({
         colours={colours}
         sizes={sizes}
         extraPhotos={extraPhotos}
-        startingPrice={starting.amount}
-        quoteCurve={quoteCurve}
-        allowedDecorations={offeredDecorations ?? undefined}
+        pricing={product.pricing}
         decorationNames={offeredMethodNames}
         description={product.description}
         standardTurnaround={standardTurnaround}

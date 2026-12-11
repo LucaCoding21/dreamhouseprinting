@@ -12,10 +12,9 @@ import type {
   PaymentStatus,
   ProductionNotesJson,
   ProductColourJson,
-  ProductQuoteCurveJson,
-  QuoteDecoration,
 } from "@/lib/db/rows";
-import { priceFromCurve, defaultDecoration } from "@/lib/pricing/quote";
+import { suggestLineUnitPrice } from "@/lib/pricing/quote";
+import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
 import type { LineProductionStatus } from "@/lib/lineProduction";
 import { mergeAddonSettings, lineAddonTotal } from "@/lib/addonSettings";
 import { resolveDiscount, type DiscountType } from "@/lib/pricing/discount";
@@ -651,7 +650,7 @@ export interface LineItemDecorations {
   /** Manual queue order within the order (lower = higher up). */
   position?: number;
   /**
-   * Stale-price nudge set by a product swap: the new product's curve price at
+   * Stale-price nudge set by a product swap: the new product's price at
    * the line's quantity, when it differs from the stored unit price. Cleared
    * when admin applies or dismisses it (via the normal items save).
    */
@@ -863,7 +862,7 @@ export async function listCatalogProductsAction(): Promise<{ products?: CatalogP
  * The row is created empty on purpose: no sizes, no price, one blank print spot
  * pre-set to the product's own decoration method. Julian types the size run on
  * the normal line card and the auto-reprice fills the unit price from the
- * product's curve at the combined quantity, exactly as it does for every other
+ * product's price at the combined quantity, exactly as it does for every other
  * edit. Nothing here guesses a price.
  */
 export async function addLineItemAction(
@@ -909,7 +908,7 @@ export async function addLineItemAction(
 
     // Screen print is the sane default when the product allows it; otherwise
     // the first allowed method. Anything else (embroidery) prices the line on
-    // the wrong curve, the same trap the "Add print" button fell into.
+    // the wrong technique, the same trap the "Add print" button fell into.
     const allowedIds = (product.allowed_decoration_method_ids ?? []) as string[];
     if (allowedIds.length > 0) {
       const { data: methods } = await service
@@ -1046,41 +1045,11 @@ export async function listSwapProductsAction(): Promise<{ products?: SwapProduct
 }
 
 /**
- * The new product's curve price at the line's config, for the stale-price
- * nudge. Decoration/colours/locations are derived from the line's print spots
- * (best effort: this is a suggestion, admin confirms it).
- */
-function suggestUnitPrice(
-  pricingRules: Json | null,
-  decorations: Partial<LineItemDecorations>,
-  qty: number
-): number | null {
-  const curve = (pricingRules as { quote?: ProductQuoteCurveJson } | null)?.quote;
-  if (!curve || qty <= 0) return null;
-
-  const spots = decorations.spots ?? [];
-  const wantsEmbroidery = spots.some((s) => /embroider/i.test(s.type));
-  const decoration: QuoteDecoration =
-    wantsEmbroidery && curve.breaks.embroidery?.length
-      ? "embroidery"
-      : curve.breaks.screen?.length
-        ? "screen"
-        : defaultDecoration(curve);
-  // Screen colour surcharge keys off the largest per-spot colour count (non-numeric
-  // entries like "Full colour" fall back to 1; the curve caps surcharges anyway).
-  const colours = Math.max(1, ...spots.map((s) => parseInt(s.colours, 10) || 1));
-  const locations = Math.max(1, spots.length);
-
-  const result = priceFromCurve(curve, { qty, colours, locations, decoration });
-  return result.available ? round2(result.perUnit) : null;
-}
-
-/**
  * Swap the garment on a line item (customer changed their mind mid-order).
  * Requires an explicit colour pick: the new product's colours never map 1:1,
  * so nothing is auto-selected. Sizes, prints, notes, design and pricing are
  * all kept. The price is NOT auto-changed; instead, when the new product's
- * curve price differs from the stored unit price, a suggestion is RETURNED to
+ * price differs from the stored unit price, a suggestion is RETURNED to
  * the client (for a display-only nudge), never persisted, since customers can
  * read the decorations jsonb via RLS.
  */
@@ -1100,7 +1069,11 @@ export async function changeLineItemProductAction(
       .eq("id", lineItemId)
       .eq("order_id", orderId)
       .maybeSingle(),
-    service.from("products").select("id, name, colours, pricing_rules").eq("id", productId).maybeSingle(),
+    service
+      .from("products")
+      .select("id, name, colours, wholesale_cost, allowed_decoration_method_ids")
+      .eq("id", productId)
+      .maybeSingle(),
   ]);
   if (!line) return { error: "Line item not found on this order." };
   if (!product) return { error: "Product not found." };
@@ -1110,12 +1083,15 @@ export async function changeLineItemProductAction(
   const colour = colours.find((c) => norm(c.name) === norm(colourName));
   if (!colour) return { error: "Pick a colour from the new product." };
 
-  // Stale-price nudge: suggest the new product's curve price when it differs.
+  // Stale-price nudge: suggest the new product's price when it differs.
   const decorations = (line.decorations ?? {}) as Partial<LineItemDecorations>;
   const qty = sumSizes((line.size_quantities ?? {}) as Record<string, number>);
-  const curveUnit = suggestUnitPrice(product.pricing_rules, decorations, qty);
-  const suggestion =
-    curveUnit !== null && Math.abs(curveUnit - line.unit_price) >= 0.01 ? { unit: curveUnit, qty } : null;
+  const priced = suggestLineUnitPrice(
+    pricingForProduct(product, await getPricingContext()),
+    decorations.spots ?? [],
+    qty,
+  );
+  const suggestion = priced && Math.abs(priced.unit - line.unit_price) >= 0.01 ? priced : null;
 
   const { error } = await service
     .from("line_items")
@@ -1124,7 +1100,7 @@ export async function changeLineItemProductAction(
       product_name: product.name,
       colour: asJson({ name: colour.name, hex: colour.hex ?? null }),
       // The suggestion is returned to the client for display only, never persisted
-      // (customers can read decorations jsonb via RLS, see suggestUnitPrice header).
+      // (customers can read decorations jsonb via RLS).
       decorations: asJson({ ...decorations, priceSuggestion: null }),
     })
     .eq("id", lineItemId);

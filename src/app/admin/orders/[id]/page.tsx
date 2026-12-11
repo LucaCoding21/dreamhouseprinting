@@ -2,10 +2,7 @@ import { notFound } from "next/navigation";
 import { requirePermission, hasPermission } from "@/lib/auth";
 import { getAdminOrder } from "@/lib/admin/orders";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import {
-  DECORATION_PRICING_SETTINGS_KEY,
-  mergeDecorationPricing,
-} from "@/lib/pricing/decorationPricing";
+import { loadStandardWindow } from "@/lib/orders/turnaroundServer";
 import type { DecorationMethodRow } from "@/lib/db/rows";
 import { OrderDetailClient } from "./OrderDetailClient";
 
@@ -16,13 +13,11 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
   // Permission gate, order detail and method names race in parallel; the gate
   // redirects before render. requirePermission returns the profile (deduped).
   const supabase = requireSupabaseServiceClient();
-  const [profile, detail, { data: methods }, { data: pricingRow }] = await Promise.all([
+  const [profile, detail, { data: methods }, standardWindow] = await Promise.all([
     requirePermission("orders.view"),
     getAdminOrder(id),
     supabase.from("decoration_methods").select("id, name"),
-    // Julian's tunable colour / location / size surcharges, so the order editor
-    // reprices lines with exactly the numbers the storefront quotes with.
-    supabase.from("settings").select("value").eq("key", DECORATION_PRICING_SETTINGS_KEY).maybeSingle(),
+    loadStandardWindow(supabase),
   ]);
   if (!detail) notFound();
   const methodNames: Record<string, string> = {};
@@ -40,7 +35,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
         products: detail.products,
         proofs: detail.proofs,
         activity: detail.activity,
-        decorationPricing: mergeDecorationPricing(pricingRow?.value),
+        standardWindow,
       }}
       methodNames={methodNames}
       can={{

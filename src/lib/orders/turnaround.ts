@@ -17,7 +17,7 @@
  * UTC from landing a day off after 5pm Pacific. Weekends are skipped; statutory
  * holidays are not (Julian adjusts by hand when one falls inside a window).
  */
-import type { DecorationPricingSettings } from "@/lib/pricing/decorationPricing";
+import type { TurnaroundSettings } from "@/lib/pricing/turnaroundSettings";
 
 export type Turnaround =
   | { kind: "days"; min: number; max: number }
@@ -29,7 +29,7 @@ export interface StandardWindow {
 }
 
 /** The shop's standard window from the decoration pricing settings. */
-export function standardWindowFrom(settings: Pick<DecorationPricingSettings, "standardMinDays" | "standardDays">): StandardWindow {
+export function standardWindowFrom(settings: Pick<TurnaroundSettings, "standardMinDays" | "standardDays">): StandardWindow {
   return { min: settings.standardMinDays, max: settings.standardDays };
 }
 

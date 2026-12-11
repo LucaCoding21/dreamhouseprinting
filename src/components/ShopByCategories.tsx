@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import type { PriceTagGroup } from "@/lib/pricing";
 
 type Category = {
   label: string;
@@ -9,7 +10,7 @@ type Category = {
   imageAlt: string;
   imageTitle: string;
   imageWidth: string;
-  startingAt: string;
+  priceGroup: PriceTagGroup;
   tagTilt: number;
   photo?: boolean;
   photoScale?: number;
@@ -35,7 +36,7 @@ const CATEGORIES: Category[] = [
     imageAlt: "Stack of folded screen-printed t-shirts in white, yellow, and grey with graphic designs",
     imageTitle: "Custom t-shirts",
     imageWidth: "100%",
-    startingAt: "$12",
+    priceGroup: "shirts",
     tagTilt: -6,
     photo: true,
   },
@@ -46,7 +47,7 @@ const CATEGORIES: Category[] = [
     imageAlt: "Three custom-printed pullover hoodies in charcoal, olive green, and navy with screen-printed front graphics",
     imageTitle: "Custom hoodies",
     imageWidth: "100%",
-    startingAt: "$32",
+    priceGroup: "hoodies",
     tagTilt: 5,
     photo: true,
   },
@@ -57,7 +58,7 @@ const CATEGORIES: Category[] = [
     imageAlt: "Stack of four embroidered dad caps in green, maroon, navy, and grey on a light grey background",
     imageTitle: "Custom embroidered hats",
     imageWidth: "100%",
-    startingAt: "$18",
+    priceGroup: "hats",
     tagTilt: -4,
     photo: true,
   },
@@ -68,13 +69,14 @@ const CATEGORIES: Category[] = [
     imageAlt: "Three natural cotton canvas tote bags with orange printed graphics",
     imageTitle: "Custom tote bags",
     imageWidth: "100%",
-    startingAt: "$14",
+    priceGroup: "bags",
     tagTilt: 6,
     photo: true,
   },
 ];
 
-export default function ShopByCategories() {
+/** `prices` fills the "from $X" tags, worked out from the live pricing. */
+export default function ShopByCategories({ prices }: { prices: Record<PriceTagGroup, string | null> }) {
   return (
     <section className="relative bg-white">
       <div className="mx-auto max-w-[1620px] px-6 pt-24 pb-14 sm:pt-28 sm:pb-32 lg:px-12 lg:pt-32 lg:pb-36">
@@ -94,18 +96,20 @@ export default function ShopByCategories() {
             href={cat.href}
             className="group rough-card relative flex flex-col items-center gap-2 px-1 py-2 transition-transform duration-200 hover:-translate-y-1 sm:gap-4 sm:px-1 sm:py-2"
           >
-            <span
-              aria-hidden="true"
-              className="price-tag-alive pointer-events-none absolute -top-3 right-3 z-20 inline-flex items-baseline gap-1 rounded-full bg-dream-purple px-3.5 py-1.5 font-display text-white shadow-[0_3px_0_0_rgba(27,20,88,0.5)] ring-2 ring-white sm:-top-4 sm:gap-1.5 sm:px-5 sm:py-2.5 sm:shadow-[0_4px_0_0_rgba(27,20,88,0.5)]"
-              style={{ "--base-tilt": `${cat.tagTilt}deg` } as CSSProperties}
-            >
-              <span className="text-[14px] font-bold uppercase tracking-[0.1em] text-white/85 sm:text-[14px]">
-                from
+            {prices[cat.priceGroup] && (
+              <span
+                aria-hidden="true"
+                className="price-tag-alive pointer-events-none absolute -top-3 right-3 z-20 inline-flex items-baseline gap-1 rounded-full bg-dream-purple px-3.5 py-1.5 font-display text-white shadow-[0_3px_0_0_rgba(27,20,88,0.5)] ring-2 ring-white sm:-top-4 sm:gap-1.5 sm:px-5 sm:py-2.5 sm:shadow-[0_4px_0_0_rgba(27,20,88,0.5)]"
+                style={{ "--base-tilt": `${cat.tagTilt}deg` } as CSSProperties}
+              >
+                <span className="text-[14px] font-bold uppercase tracking-[0.1em] text-white/85 sm:text-[14px]">
+                  from
+                </span>
+                <span className="font-display text-base font-bold leading-none sm:text-xl">
+                  {prices[cat.priceGroup]}
+                </span>
               </span>
-              <span className="font-display text-base font-bold leading-none sm:text-xl">
-                {cat.startingAt}
-              </span>
-            </span>
+            )}
 
             <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl">
               <Image

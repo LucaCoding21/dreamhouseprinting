@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getActiveProducts } from "@/lib/db/catalog";
 import { productPrimaryImage } from "@/lib/productImage";
-import { shopPriceAtQty } from "@/lib/pricing/quote";
+import { shopUnitPrice } from "@/lib/pricing/quote";
 
 /**
  * Type-ahead for the nav search: the handful of products a query matches, with
@@ -24,15 +24,12 @@ export async function GET(request: Request) {
   const products = await getActiveProducts({ search: q, limit: LIMIT });
 
   return NextResponse.json({
-    results: products.map((p) => {
-      const price = shopPriceAtQty(p, QUOTE_QTY);
-      return {
-        id: p.id,
-        name: p.name,
-        brand: p.brand,
-        image: productPrimaryImage(p),
-        price: price.amount,
-      };
-    }),
+    results: products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      brand: p.brand,
+      image: productPrimaryImage(p),
+      price: shopUnitPrice(p.pricing, QUOTE_QTY),
+    })),
   });
 }

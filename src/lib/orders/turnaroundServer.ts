@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Json, Database } from "@/lib/db/types";
 import type { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import { DECORATION_PRICING_SETTINGS_KEY, mergeDecorationPricing } from "@/lib/pricing/decorationPricing";
+import { TURNAROUND_SETTINGS_KEY, mergeTurnaroundSettings } from "@/lib/pricing/turnaroundSettings";
 import {
   PRE_APPROVAL_STATUSES,
   clockShouldRun,
@@ -34,8 +34,8 @@ type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"];
 const asJson = (v: unknown) => v as unknown as Json;
 
 export async function loadStandardWindow(service: Service): Promise<StandardWindow> {
-  const { data } = await service.from("settings").select("value").eq("key", DECORATION_PRICING_SETTINGS_KEY).maybeSingle();
-  return standardWindowFrom(mergeDecorationPricing(data?.value));
+  const { data } = await service.from("settings").select("value").eq("key", TURNAROUND_SETTINGS_KEY).maybeSingle();
+  return standardWindowFrom(mergeTurnaroundSettings(data?.value));
 }
 
 /** The turnaround columns for one order, or null when 0017 isn't applied (or the order is gone). */

@@ -4,9 +4,9 @@ import { getUser } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { mergeBusinessSettings, pickupAddress } from "@/lib/businessSettings";
 import {
-  DECORATION_PRICING_SETTINGS_KEY,
-  mergeDecorationPricing,
-} from "@/lib/pricing/decorationPricing";
+  TURNAROUND_SETTINGS_KEY,
+  mergeTurnaroundSettings,
+} from "@/lib/pricing/turnaroundSettings";
 import { CartClient, type CartPrefill } from "./CartClient";
 
 export const metadata = { title: "Your cart | Dreamhouse Printing" };
@@ -55,11 +55,11 @@ export default async function CartPage() {
     service
       .from("settings")
       .select("value")
-      .eq("key", DECORATION_PRICING_SETTINGS_KEY)
+      .eq("key", TURNAROUND_SETTINGS_KEY)
       .maybeSingle(),
   ]);
   const shopPickupAddress = pickupAddress(mergeBusinessSettings(businessRow?.value));
-  const decorationPricing = mergeDecorationPricing(pricingRow?.value);
+  const turnaround = mergeTurnaroundSettings(pricingRow?.value);
 
   if (user) {
     const { data: profile } = await service
@@ -88,9 +88,9 @@ export default async function CartPage() {
       <CartClient
         prefill={prefill}
         pickupAddress={shopPickupAddress}
-        rushTiers={decorationPricing.rushTiers}
-        standardMinDays={decorationPricing.standardMinDays}
-        standardDays={decorationPricing.standardDays}
+        rushTiers={turnaround.rushTiers}
+        standardMinDays={turnaround.standardMinDays}
+        standardDays={turnaround.standardDays}
       />
       <SiteFooter />
     </div>

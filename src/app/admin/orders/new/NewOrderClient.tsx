@@ -15,12 +15,12 @@ import { cn } from "@/lib/cn";
 import { scrollToCenter } from "@/lib/scrollToCenter";
 import { AddItemRow } from "@/components/admin/AddItemRow";
 import { formatCAD, roundCents } from "@/lib/money";
-import { rushTierFee } from "@/lib/pricing/decorationPricing";
+import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
+import { suggestLineUnitPrice } from "@/lib/pricing/quote";
 import { PROVINCES, calcTax } from "@/lib/pricing/tax";
 import { resolveTaxProvince, taxRateLabel } from "@/lib/orders/pricingMath";
 import { STATUS_META, TRACKER_STAGES, statusStageIndex } from "@/lib/orderStatus";
 import { swatchStyle } from "@/lib/swatch";
-import type { DecorationPricingSettings } from "@/lib/pricing/decorationPricing";
 import type { OrderStatus } from "@/lib/db/rows";
 import type { DecorationSpot } from "../actions";
 import { BlankGarment } from "../[id]/BlankGarment";
@@ -35,7 +35,6 @@ import {
   SIZE_ORDER,
   SUPPLIER_OPTIONS,
   sizeRank,
-  suggestLineUnitPrice,
   type OrderProduct,
 } from "../[id]/shared";
 import { ColourPickerDialog } from "./ColourPickerDialog";
@@ -82,7 +81,7 @@ interface ItemDraft {
   productionNotes: string;
   shippingNotes: string;
   unitPrice: string;
-  /** The price was just refilled from the curve; typing over it clears the chip. */
+  /** The price was just worked out for this line; typing over it clears the chip. */
   autoPrice: { unit: number; qty: number } | null;
   /** Mockups staged to the proofs bucket while the order is being built. */
   mockups: StagedMockup[];
@@ -170,12 +169,10 @@ const freshSpot = (type: string): DecorationSpot => ({
 export function NewOrderClient({
   products,
   methodNames,
-  pricingSettings,
 }: {
   products: CatalogProduct[];
   /** All active decoration method names, the picker for freeform lines. */
   methodNames: string[];
-  pricingSettings: DecorationPricingSettings;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -230,11 +227,11 @@ export function NewOrderClient({
   const patchItem = (key: string, fn: (it: ItemDraft) => ItemDraft) =>
     setItems((list) => list.map((it) => (it.key === key ? withBreakdown(fn(it)) : it)));
 
-  /** Curve suggestion for one draft, read against a given list (combined qty). */
+  /** Price suggestion for one draft, read against a given list (combined qty). */
   function suggestFor(it: ItemDraft, list: ItemDraft[]) {
     if (it.kind !== "catalog") return null;
     const product = byId.get(it.productId);
-    if (!product?.curve) return null;
+    if (!product?.pricing) return null;
     // Quantity breaks apply to the combined quantity per product across lines
     // (two colourways of 15 price as 30), exactly like the order detail does
     // across lines sharing a design.
@@ -242,12 +239,12 @@ export function NewOrderClient({
       (sum, other) => (other.kind === "catalog" && other.productId === it.productId ? sum + itemQty(other) : sum),
       0,
     );
-    return suggestLineUnitPrice(product.curve, it.spots, Math.max(combined, 1), pricingSettings);
+    return suggestLineUnitPrice(product.pricing, it.spots, Math.max(combined, 1));
   }
 
   /**
    * Pricing-relevant edits (sizes, prints, colour counts): apply, then refill
-   * the unit price from the curve, exactly like the detail page's auto-reprice.
+   * the unit price, exactly like the detail page's auto-reprice.
    * Typing a price by hand wins until the next pricing-relevant edit.
    */
   const patchItemPriced = (key: string, fn: (it: ItemDraft) => ItemDraft) =>
@@ -285,7 +282,7 @@ export function NewOrderClient({
               // Also the way back from a custom line: picking a product makes
               // it a catalog line again.
               kind: "catalog" as const,
-              // Catalog lines price from the curve, not a breakdown.
+              // Catalog lines price themselves, not from a breakdown.
               priceCharges: [],
               productId: id,
               productName: product?.name ?? "",
@@ -1047,7 +1044,7 @@ function NewItemCard({
         ss_style_name: product.ssStyleName,
         ss_style_id: null,
         colours: product.colours,
-        pricing_rules: null,
+        pricing: null,
       }
     : undefined;
 
@@ -1116,7 +1113,7 @@ function NewItemCard({
     </div>
   );
 
-  const noCurve = isCatalog && !!product && !product.curve;
+  const noPrice = isCatalog && !!product && !product.pricing;
 
   return (
     <Card>
@@ -1475,9 +1472,9 @@ function NewItemCard({
                 />
               </div>
             )}
-            {noCurve && (
+            {noPrice && (
               <p className="mt-3 rounded-lg border border-dream-warn/40 bg-dream-warn-soft p-2.5 text-xs text-dream-warn">
-                No price curve on this product, type a price.
+                No price for this product yet, type one.
               </p>
             )}
           </div>

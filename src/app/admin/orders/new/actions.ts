@@ -6,7 +6,7 @@ import { requirePermission, getProfile } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { sendOrderStatusEmail } from "@/lib/notify";
 import { roundCents } from "@/lib/money";
-import { rushTierFee } from "@/lib/pricing/decorationPricing";
+import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
 import { loadStandardWindow, placementTurnaround, syncProductionClock, writeTurnaround } from "@/lib/orders/turnaroundServer";
 import type { Json } from "@/lib/db/types";
 import type { OrderStatus } from "@/lib/db/rows";
@@ -91,7 +91,7 @@ function cleanSpots(spots: unknown): DecorationSpot[] {
  * DM or over the counter. Mirrors the checkout's placeOrderAction (same order
  * row shape, same pricing jsonb, same line_items + activity), minus the design
  * funnel: items are picked straight from the catalog or typed in freeform, and
- * the price is suggested from the product curve but staff-editable.
+ * the price is suggested from the product's prices but staff-editable.
  *
  * Order numbers and the public /o/{token} link are both assigned by the
  * database on insert (an assign_order_number trigger and a random default on

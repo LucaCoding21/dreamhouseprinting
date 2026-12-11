@@ -6,11 +6,11 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { shopPriceAtQty } from "@/lib/pricing/quote";
+import { shopUnitPrice } from "@/lib/pricing/quote";
 import { useShopQty } from "@/components/storefront/ShopQuantity";
 import { productPrimaryImage, colourCardImage, enabledColours } from "@/lib/productImage";
 import { swatchStyle, sortColours, heroColour } from "@/lib/swatch";
-import type { ProductRow } from "@/lib/db/rows";
+import type { PricedProductRow } from "@/lib/db/rows";
 
 /**
  * Catalog product card, image, brand, name, "from $X", colour dots. The card
@@ -22,13 +22,13 @@ export function ProductCard({
   product,
   className,
 }: {
-  product: ProductRow;
+  product: PricedProductRow;
   className?: string;
   /** Still sorts first; the "Top pick" star is switched off for now. */
   featured?: boolean;
 }) {
   const { qty } = useShopQty();
-  const price = shopPriceAtQty(product, qty);
+  const price = shopUnitPrice(product.pricing, qty);
 
   const fallbackImage = productPrimaryImage(product);
   // Show the most-popular colours first (staples + primaries, then light -> dark),
@@ -140,16 +140,21 @@ export function ProductCard({
         )}
 
         <div className="mt-auto border-t border-dream-line pt-2.5 sm:pt-3">
-          {/* Priced at the shared shop quantity for a minimum print (1 colour,
-              1 location), not the top-volume "as low as" teaser. */}
+          {/* Priced at the shared shop quantity for one 1 colour print. */}
           <span className="inline-flex flex-nowrap items-baseline gap-x-1 self-start whitespace-nowrap font-display text-[14px] font-bold text-dream-ink sm:gap-x-1.5 sm:text-lg">
             {/* 10px: this row has to fit "AT 25 UNITS $18.58 /unit" on one line
                 inside a half-width card on a 320px phone. */}
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-dream-ink/55">
-              {price.label}
-            </span>
-            {formatCAD(price.amount)}
-            <span className="text-[10px] font-semibold text-dream-ink/55">/unit</span>
+            {price === null ? (
+              "Ask for a price"
+            ) : (
+              <>
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-dream-ink/55">
+                  at {qty} units
+                </span>
+                {formatCAD(price)}
+                <span className="text-[10px] font-semibold text-dream-ink/55">/unit</span>
+              </>
+            )}
           </span>
         </div>
       </div>

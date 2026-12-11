@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { HelpPrompt } from "@/components/support/HelpPrompt";
 import { mapEmbedUrl } from "@/lib/businessSettings";
-import { rushTierFee, type RushTier } from "@/lib/pricing/decorationPricing";
+import { rushTierFee, type RushTier } from "@/lib/pricing/turnaroundSettings";
 import {
   RushRequest,
   EMPTY_RUSH,
@@ -74,7 +74,7 @@ export function CartClient({
   // so each has to clear the bar on its own). The server re-checks this in
   // placeOrderAction; blocking here just saves the customer a failed submit.
   const underMinimum = items.filter((i) => isUnderMinimum(Number(i.quantity) || 0, minQty));
-  // Setup is already amortized into the curve price, so the fee base is just the
+  // Setup is already inside the per-piece price, so the fee base is just the
   // subtotal. The server re-derives this per order at placement; this is the
   // customer-facing preview of the same math.
   const rushTier = resolveRushTier(rush, rushTiers);

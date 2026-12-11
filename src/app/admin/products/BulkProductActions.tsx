@@ -61,7 +61,7 @@ export function BulkProductActions({ selected, onClear }: { selected: ProductRow
     const skipped = res.skipped ?? [];
     toast({
       title: `${changed} ${plural(changed, "product", "products")} ${active ? "made live" : "hidden from the shop"}`,
-      description: skipped.length ? `Skipped, no price list yet: ${skipped.join(", ")}` : undefined,
+      description: skipped.length ? `Skipped, no price yet: ${skipped.join(", ")}` : undefined,
       variant: changed === 0 ? "error" : "success",
     });
     onClear();
