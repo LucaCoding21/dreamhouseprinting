@@ -86,9 +86,9 @@ const STAGE_COPY: Record<string, string> = {
   complete: "Delivered. Enjoy your new gear!",
 };
 
-/** The same two stages for an order collected at the shop. */
+/** The same two stages for an order collected at the shop. "Ready for pickup" says it all. */
 const PICKUP_COPY: Record<string, string> = {
-  fulfilment: "It's ready. Come pick it up at the shop.",
+  fulfilment: "",
   complete: "Picked up. Enjoy your new gear!",
 };
 
@@ -146,7 +146,8 @@ export function OrderTracker({
   const stages = TRACKER_STAGES.map((s) =>
     s.key === "fulfilment" ? { ...s, label: pickup ? "Ready for pickup" : "Shipped" } : s,
   );
-  const copy = (key: string, fallback: Record<string, string>) => (pickup && PICKUP_COPY[key]) || fallback[key];
+  const copy = (key: string, fallback: Record<string, string>) =>
+    pickup && key in PICKUP_COPY ? PICKUP_COPY[key] : (fallback[key] ?? "We'll keep you posted every step of the way.");
   const last = stages.length - 1;
   const clamped = Math.max(0, Math.min(statusStageIndex(status), last));
   const current = stages[clamped];
@@ -178,7 +179,7 @@ export function OrderTracker({
   const headline = finished ? (pickup ? "Picked up" : "Delivered") : current.label;
   // The stage name is the headline; the date sits above it as a timestamp and
   // the sub-line says what the stage means, so nothing is repeated.
-  const subline = copy(current.key, STAGE_COPY_SHORT) ?? "We'll keep you posted every step of the way.";
+  const subline = copy(current.key, STAGE_COPY_SHORT);
 
   return (
     <>
@@ -209,7 +210,7 @@ export function OrderTracker({
                 )}
                 <h2 className="min-w-0 font-display text-base sm:text-lg font-extrabold leading-none text-dream-ink">{headline}</h2>
               </div>
-              <p className="mt-1.5 text-sm leading-snug text-dream-muted">{subline}</p>
+              {subline && <p className="mt-1.5 text-sm leading-snug text-dream-muted">{subline}</p>}
             </div>
             {dog && dogCrop ? (
               // Clipped to the artwork's own measured bounds, so the box is
@@ -310,9 +311,11 @@ export function OrderTracker({
             <div className="font-display text-[24px] font-extrabold leading-tight text-dream-ink sm:whitespace-nowrap sm:text-[34px]">
               {current.label}
             </div>
-            <p className="mt-1.5 text-sm leading-relaxed text-dream-muted lg:whitespace-nowrap">
-              {copy(current.key, STAGE_COPY) ?? "We'll keep you posted every step of the way."}
-            </p>
+            {copy(current.key, STAGE_COPY) && (
+              <p className="mt-1.5 text-sm leading-relaxed text-dream-muted lg:whitespace-nowrap">
+                {copy(current.key, STAGE_COPY)}
+              </p>
+            )}
           </div>
 
           <div className="relative flex shrink-0 items-center justify-center self-center">
