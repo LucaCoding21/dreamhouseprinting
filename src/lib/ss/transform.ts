@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ssGetStyle, ssGetProducts, ssImageUrl } from "./client";
+import { blankCostsFromProducts } from "./blankCosts";
 import type {
   SSProduct,
   SSStyle,
@@ -89,12 +90,6 @@ export function sizesFromProducts(products: SSProduct[]): ProductSize[] {
     .sort((a, b) => a.order.localeCompare(b.order));
 }
 
-/** Representative wholesale cost, the lowest customer price across SKUs (base size). */
-export function baseWholesaleCost(products: SSProduct[]): number {
-  const prices = products.map((p) => p.customerPrice).filter((n) => n > 0);
-  return prices.length ? Math.min(...prices) : 0;
-}
-
 function buildPhotos(style: SSStyle, colours: ProductColour[]) {
   const photos: SSProductDraft["photos"] = [];
   const styleImg = ssImageUrl(style.styleImage);
@@ -112,6 +107,7 @@ export async function buildProductDraft(styleId: string | number): Promise<SSPro
 
   const colours = coloursFromProducts(products);
   const sizes = sizesFromProducts(products);
+  const costs = blankCostsFromProducts(products);
   const anyStock = colours.some((c) => c.inStock);
 
   return {
@@ -125,7 +121,8 @@ export async function buildProductDraft(styleId: string | number): Promise<SSPro
     photos: buildPhotos(style, colours),
     colours,
     sizes,
-    wholesaleCost: baseWholesaleCost(products),
+    wholesaleCost: costs[0]?.regular ?? 0,
+    costs,
     stockStatus: anyStock ? "in_stock" : "out_of_stock",
   };
 }

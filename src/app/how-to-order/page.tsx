@@ -19,45 +19,38 @@ export const metadata: Metadata = {
 
 type StartOption = {
   title: string;
-  description: string;
+  body: string;
   href: string;
   cta: string;
+  /** Doodle dog art (transparent), sitting above the title. */
+  art: { src: string; width: number; height: number; className?: string };
+  /** The filled CTA; the other one is an outline, same as the hero pair. */
   primary: boolean;
-  dog: { src: string; alt: string; width: number; height: number };
 };
 
 const START_OPTIONS: StartOption[] = [
   {
     title: "Design it online",
-    description:
-      "Pick a product and colour, drop your art onto it, and watch the price and mockup update as you go.",
+    body: "Pick a product and colour, drop your art onto it, and watch the price and mockup update as you go.",
     href: "/shop",
     cta: "Start designing",
+    art: { src: "/how-it-works/1ordercreateddog.png", width: 460, height: 460 },
     primary: true,
-    // Animated: the "Printing begins" dog from the home page's How It Works,
-    // trimmed of its empty margins.
-    dog: {
-      src: "/how-to-order-design-dog.webp",
-      alt: "Our dog mascot lying on a fresh tee covered in paw prints",
-      width: 560,
-      height: 297,
-    },
   },
   {
     title: "Get a quick quote",
-    description:
-      "Tell us the product, quantity and print for an instant estimate. Send your art now or later.",
+    body: "Tell us the product, quantity and print for an instant estimate. Send your art now or later.",
     href: "/#quick-quote",
     cta: "Get a quote",
-    primary: false,
-    dog: {
-      // Animated: the "Tell us what you need" dog from the home page's How It
-      // Works, trimmed of its empty margins.
-      src: "/how-to-order-quote-dog.webp",
-      alt: "Our dog mascot wondering which tee to get",
-      width: 560,
-      height: 479,
+    // This file has more empty canvas around the dog, so it is scaled up to
+    // sit at the same size as the other column's dog.
+    art: {
+      src: "/how-it-works/step-1-upload-design.webp",
+      width: 1344,
+      height: 828,
+      className: "origin-bottom scale-[1.1]",
     },
+    primary: false,
   },
 ];
 
@@ -243,73 +236,85 @@ function Hero() {
 // Start options, the two ways to begin an order
 // ────────────────────────────────────────────────────────────────────────────
 
+/* Two open columns straight on the page (no cards), split by a dashed line
+   with "or" in it. Both routes end the same way, so that line sits under both. */
 function StartOptions() {
   const [designIt, quickQuote] = START_OPTIONS;
   return (
-    <section className="mx-auto max-w-[1100px] px-6 pb-8 pt-20 text-center lg:px-10 lg:pt-28">
+    <section className="mx-auto max-w-[1100px] px-6 pb-8 pt-16 sm:pt-24 lg:px-10 lg:pt-28">
       <Reveal variant="up">
-        <h2 className="font-display text-[36px] font-bold leading-[1.05] tracking-tight text-dream-ink sm:text-[44px] lg:text-[52px]">
-          Two ways to start
-        </h2>
-        <p className="mt-4 text-[15px] text-dream-ink-soft sm:text-base">
-          Pick whichever fits how you like to work.
-        </p>
+        <div className="mx-auto max-w-[640px] text-center">
+          <h2 className="font-display text-[30px] font-bold leading-[1.02] tracking-tight text-dream-ink sm:text-[38px] lg:text-[46px]">
+            Two ways to start
+          </h2>
+          <p className="mx-auto mt-4 max-w-[460px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
+            Pick whichever fits how you like to work.
+          </p>
+        </div>
       </Reveal>
 
-      {/* Two columns with a hand-lettered "or" floating between them (no
-          divider line, per Julian). On phones they stack and the "or" sits
-          between them in the flow. */}
-      <div className="mt-12 grid items-start gap-6 sm:mt-16 md:grid-cols-[1fr_auto_1fr] md:gap-4">
-        <StartColumn opt={designIt} />
-        <span
-          aria-hidden
-          className="self-center py-4 font-daruma text-[26px] text-dream-ink/45 md:-mt-16 md:px-6 md:py-0"
-        >
-          or
-        </span>
-        <StartColumn opt={quickQuote} />
+      <div className="mt-10 grid gap-10 sm:mt-14 md:grid-cols-[1fr_auto_1fr] md:gap-12 lg:gap-16">
+        <Reveal variant="up">
+          <StartColumn opt={designIt} />
+        </Reveal>
+        <OrDivider />
+        <Reveal variant="up" delay={120}>
+          <StartColumn opt={quickQuote} />
+        </Reveal>
       </div>
 
-      <p className="mx-auto mt-14 max-w-md font-display text-[18px] font-bold leading-snug text-dream-ink sm:mt-16 sm:text-[20px]">
-        Either way, you get a free proof to approve before anything prints.
-      </p>
+      <Reveal variant="up" delay={200}>
+        <p className="mx-auto mt-14 max-w-[460px] text-center font-display text-[18px] font-bold leading-snug text-dream-ink sm:mt-16 sm:text-[20px]">
+          Either way, you get a free proof to approve before anything prints.
+        </p>
+      </Reveal>
     </section>
   );
 }
 
 function StartColumn({ opt }: { opt: StartOption }) {
   return (
-    <Reveal variant="up">
-      <div className="flex flex-col items-center">
-        <div className="flex h-40 w-full max-w-[300px] items-end justify-center sm:h-48">
-          {/* Plain <img> like the home page's How It Works: these are animated
-              webps, and next/image would serve a still first frame. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={opt.dog.src}
-            alt={opt.dog.alt}
-            width={opt.dog.width}
-            height={opt.dog.height}
-            loading="lazy"
-            className="max-h-full w-auto max-w-full object-contain"
-          />
-        </div>
-        <h3 className="mt-6 font-display text-[24px] font-bold leading-tight text-dream-ink sm:text-[28px]">
-          {opt.title}
-        </h3>
-        <p className="mt-3 max-w-[380px] text-balance text-[15px] leading-relaxed text-dream-ink-soft">
-          {opt.description}
-        </p>
-        <Link
-          href={opt.href}
-          className={`rough-pill mt-7 inline-flex items-center justify-center px-8 py-3 font-display text-[15px] font-bold transition-transform hover:-translate-y-0.5 ${
-            opt.primary ? "rough-pill-filled text-white" : "rough-pill-outline text-dream-purple"
-          }`}
-        >
-          {opt.cta}
-        </Link>
+    <div className="flex flex-col items-center text-center">
+      <div className="flex h-40 items-end justify-center sm:h-48">
+        <Image
+          src={opt.art.src}
+          alt=""
+          width={opt.art.width}
+          height={opt.art.height}
+          sizes="(min-width: 768px) 320px, 70vw"
+          className={`h-full w-auto object-contain ${opt.art.className ?? ""}`}
+        />
       </div>
-    </Reveal>
+      <h3 className="mt-6 font-display text-[24px] font-bold leading-tight text-dream-ink sm:text-[28px]">
+        {opt.title}
+      </h3>
+      <p className="mt-2.5 max-w-[380px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-[15px]">
+        {opt.body}
+      </p>
+      <Link
+        href={opt.href}
+        className={`mt-6 ${
+          opt.primary
+            ? "rough-pill rough-pill-filled inline-flex items-center justify-center whitespace-nowrap px-7 py-3.5 font-display text-[15px] font-bold text-white transition-transform hover:-translate-y-0.5"
+            : "inline-flex items-center justify-center whitespace-nowrap rounded-full border-2 border-dream-ink px-7 py-3 font-display text-[15px] font-bold text-dream-ink transition-transform hover:-translate-y-0.5 hover:bg-dream-ink hover:text-white"
+        }`}
+      >
+        {opt.cta}
+      </Link>
+    </div>
+  );
+}
+
+/* A dashed rule with "or" in the break: vertical between the columns from md,
+   horizontal between the stacked columns on phones. */
+function OrDivider() {
+  const rule = "border-dashed border-dream-ink/25";
+  return (
+    <div aria-hidden className="flex items-center gap-4 md:flex-col">
+      <span className={`h-0 flex-1 border-t-2 md:h-auto md:w-0 md:border-l-2 md:border-t-0 ${rule}`} />
+      <span className="font-daruma text-[24px] leading-none text-dream-ink/60">or</span>
+      <span className={`h-0 flex-1 border-t-2 md:h-auto md:w-0 md:border-l-2 md:border-t-0 ${rule}`} />
+    </div>
   );
 }
 

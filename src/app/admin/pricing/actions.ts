@@ -17,7 +17,7 @@ export async function updatePricingRecipeAction(input: PricingRecipe): Promise<{
   // nobody can be quoted for.
   const { data: live, error: liveError } = await service
     .from("products")
-    .select("name, wholesale_cost, allowed_decoration_method_ids")
+    .select("name, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
     .eq("is_active", true);
   if (liveError) return { error: liveError.message };
   const before = await getPricingContext();

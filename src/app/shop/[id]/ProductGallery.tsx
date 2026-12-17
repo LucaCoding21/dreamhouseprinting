@@ -390,6 +390,7 @@ export function ProductGallery({
             pricing={pricing}
             productId={productId}
             colourName={colours[selectedColour]?.name}
+            sizeName={sizes[selectedSize]?.name}
           />
         ) : (
           <div className="-mt-3 flex flex-col gap-4 rounded-lg border border-dream-line bg-dream-surface p-5 sm:flex-row sm:items-center sm:justify-between">

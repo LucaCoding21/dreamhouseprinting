@@ -16,19 +16,19 @@ import { Switch } from "@/components/ui/Switch";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/cn";
-import { formatCAD } from "@/lib/money";
 import {
-  DECORATION_LABEL,
+  applyOwnPricing,
   decorationForMethodSlug,
   isDecorationPriced,
-  priceJob,
   productPricing,
+  type OwnPricing,
   type PricingRecipe,
 } from "@/lib/pricing/recipe";
 import { productPrimaryImage, colourCardImage } from "@/lib/productImage";
 import type { ProductRow, CategoryRow, DecorationMethodRow, PrintAreaRow, ProductColourJson, ProductSizeJson, QuoteDecoration } from "@/lib/db/rows";
 import { updateProductAction, syncProductAction, setProductFlagsAction, deleteProductAction, productUsageAction } from "../actions";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
+import { ProductPriceCard, ownPricingOf, priceProblem, toPriceDraft } from "./ProductPriceCard";
 import { PrintAreaEditor } from "./PrintAreaEditor";
 import { AddCategoryDialog } from "../CategoriesPanel";
 import { swatchStyle } from "@/lib/swatch";
@@ -38,9 +38,6 @@ const NEW_CATEGORY = "__new_category__";
 
 type Colour = ProductColourJson & { enabled?: boolean; primary?: boolean };
 type Size = ProductSizeJson & { enabled?: boolean };
-
-/** Quantities shown in the price table, including the two the shop quotes most. */
-const PREVIEW_QTYS = [20, 50, 100, 250];
 
 export function ProductEditor({
   product,
@@ -92,18 +89,27 @@ export function ProductEditor({
   const [isActive, setIsActive] = useState(product.is_active);
   const [isFeatured, setIsFeatured] = useState(product.is_featured);
 
-  // Customer prices follow the ticked methods live, before anything is saved.
-  const pricing = productPricing(
-    product.wholesale_cost,
-    recipe,
-    methods
-      .filter((m) => m.is_active && allowed.has(m.id))
-      .map((m) => decorationForMethodSlug(m.slug))
-      .filter((d): d is QuoteDecoration => d !== null),
-  );
+  // Customer prices follow the ticked methods and the price card live, before
+  // anything is saved.
+  const [price, setPrice] = useState(() => toPriceDraft(product, recipe));
+  const own = ownPricingOf(price, recipe);
+  const ticked = methods
+    .filter((m) => m.is_active && allowed.has(m.id))
+    .map((m) => decorationForMethodSlug(m.slug))
+    .filter((d): d is QuoteDecoration => d !== null);
+  const rules = (product.pricing_rules ?? {}) as Record<string, unknown>;
+  const priceWith = (ownPricing: OwnPricing | null) =>
+    productPricing(
+      { wholesale_cost: product.wholesale_cost, pricing_rules: { ...rules, own: ownPricing } },
+      recipe,
+      ticked,
+    );
+  const pricing = priceWith(own);
+  const shopPricing = priceWith(null);
+  const productRecipe = applyOwnPricing(recipe, own);
   function methodCustomerVisible(slug: string): boolean {
     const d = decorationForMethodSlug(slug);
-    return d !== null && isDecorationPriced(recipe.decorations[d]);
+    return d !== null && isDecorationPriced(productRecipe.decorations[d]);
   }
   const visibleEnabledCount = methods.filter((m) => allowed.has(m.id) && methodCustomerVisible(m.slug)).length;
 
@@ -169,6 +175,11 @@ export function ProductEditor({
   }
 
   function save() {
+    const problem = priceProblem(price);
+    if (problem) {
+      toast({ title: "Not saved", description: problem, variant: "error" });
+      return;
+    }
     startSave(async () => {
       const res = await updateProductAction(product.id, {
         name,
@@ -181,6 +192,7 @@ export function ProductEditor({
         enabledSizes: [...enSizes],
         thumbnailColour: thumbColour && enColours.has(thumbColour) ? thumbColour : null,
         thumbnailView: thumbView,
+        ownPricing: own,
       });
       if (res.error) toast({ title: "Save failed", description: res.error, variant: "error" });
       else {
@@ -643,55 +655,16 @@ export function ProductEditor({
             </DialogContent>
           </Dialog>
 
-          <Card id="pe-pricing" className={cn("scroll-mt-24 transition-shadow", stepRing("pe-pricing"))}>
-            <CardHeader>
-              <CardTitle>Price per piece</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {pricing ? (
-                <div className="overflow-x-auto rounded-lg border border-dream-line">
-                  <table className="w-full text-sm tabular-nums">
-                    <thead>
-                      <tr className="bg-dream-bg text-xs text-dream-muted">
-                        <th className="px-3 py-1.5 text-left font-medium">Pieces</th>
-                        {pricing.decorations.map((d) => (
-                          <th key={d} className="px-3 py-1.5 text-right font-medium">
-                            {DECORATION_LABEL[d]}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {PREVIEW_QTYS.map((q) => (
-                        <tr key={q} className="border-t border-dream-line">
-                          <td className="px-3 py-1.5 text-left text-dream-muted">{q}</td>
-                          {pricing.decorations.map((d) => (
-                            <td key={d} className="px-3 py-1.5 text-right font-medium text-dream-ink">
-                              {formatCAD(
-                                priceJob(pricing, { qty: q, prints: [{ colours: 1 }], decoration: d }).perUnit,
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="rounded-lg bg-dream-sun-soft px-3 py-2 text-xs font-medium text-dream-ink">
-                  {product.wholesale_cost
-                    ? "No price yet. Tick a decoration method below that is on the Pricing page."
-                    : "No price yet. This product has no blank cost, so sync it from S&S."}
-                </p>
-              )}
-              <p className="text-xs text-dream-muted">
-                1 print, 1 colour. Blank costs {formatCAD(product.wholesale_cost ?? 0)}.{" "}
-                <Link href="/admin/pricing" className="font-medium text-dream-purple hover:underline">
-                  Change prices
-                </Link>
-              </p>
-            </CardContent>
-          </Card>
+          <ProductPriceCard
+            id="pe-pricing"
+            className={cn("scroll-mt-24 transition-shadow", stepRing("pe-pricing"))}
+            product={product}
+            price={price}
+            onPrice={setPrice}
+            pricing={pricing}
+            shopPricing={shopPricing}
+            offered={{ colours: enColours, sizes: enSizes }}
+          />
 
           <Card>
             <CardHeader>

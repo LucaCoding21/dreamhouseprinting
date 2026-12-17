@@ -28,7 +28,6 @@ export function ProductCard({
   featured?: boolean;
 }) {
   const { qty } = useShopQty();
-  const price = shopUnitPrice(product.pricing, qty);
 
   const fallbackImage = productPrimaryImage(product);
   // Show the most-popular colours first (staples + primaries, then light -> dark),
@@ -47,6 +46,8 @@ export function ProductCard({
   const hero = heroColour(enabled);
   const heroIdx = hero ? swatches.findIndex((c) => c.name === hero.name) : -1;
   const [selected, setSelected] = useState(heroIdx);
+  // White often costs less, so the price follows the colour on show.
+  const price = shopUnitPrice(product.pricing, qty, (selected >= 0 ? swatches[selected] : hero)?.name);
   const activeImage =
     (selected >= 0 ? colourCardImage(swatches[selected]) : colourCardImage(hero)) ?? fallbackImage;
 

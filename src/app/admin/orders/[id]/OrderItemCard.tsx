@@ -22,6 +22,7 @@ import { openInNewTab, fileKind } from "./ProofLightbox";
 import { PdfGlyph, PdfThumb } from "@/components/orders/PdfThumb";
 import { PriceBreakdown } from "@/components/admin/PriceBreakdown";
 import { suggestLineUnitPrice } from "@/lib/pricing/quote";
+import { piecesFromSizes } from "@/lib/pricing/recipe";
 import { formatInches } from "@/lib/design/printArea";
 import {
   LBL,
@@ -143,7 +144,12 @@ export function OrderItemCard({
    */
   /** Price for a line's CURRENT state (combined qty across the design's lines). */
   const priceFor = (it: ItemState) =>
-    suggestLineUnitPrice(product?.pricing ?? null, it.spots, siblingQty + itemQty(it));
+    suggestLineUnitPrice(
+      product?.pricing ?? null,
+      it.spots,
+      siblingQty + itemQty(it),
+      piecesFromSizes(colour.name, Object.fromEntries(it.sizes)),
+    );
 
   /** Apply a state patch, then refill the price when it can. */
   const patchPriced = (fn: (it: ItemState) => ItemState) =>

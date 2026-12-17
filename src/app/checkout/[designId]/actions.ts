@@ -8,7 +8,7 @@ import { rushFee } from "@/lib/pricing/rush";
 import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
 import { loadStandardWindow, placementTurnaround, writeTurnaround } from "@/lib/orders/turnaroundServer";
 import { colourCountFromText } from "@/lib/pricing/quote";
-import { decorationForMethodSlug, priceJob, type QuotePrint } from "@/lib/pricing/recipe";
+import { decorationForMethodSlug, piecesFromSizes, priceJob, type QuotePrint } from "@/lib/pricing/recipe";
 import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
 import { resolveCheckoutAuth } from "./context";
 import { isUnderMinimum, minimumOrderMessage } from "@/lib/orders/minimum";
@@ -317,7 +317,7 @@ export async function placeOrderAction(
     ? await service
         .from("products")
         .select(
-          "name, lead_time_days, wholesale_cost, allowed_decoration_method_ids"
+          "name, lead_time_days, wholesale_cost, pricing_rules, allowed_decoration_method_ids"
         )
         .eq("id", design.product_id)
         .single()
@@ -345,21 +345,25 @@ export async function placeOrderAction(
   // Price it here, the way the designer does, off the live recipe. Setup and
   // shipping are inside the per-piece price, so there is no setup line.
   const pricing = product ? pricingForProduct(product, await getPricingContext()) : null;
-  const unitPrice = pricing
-    ? priceJob(pricing, {
-        qty: Math.max(combinedQty, 1),
-        prints,
-        decoration: decorationForMethodSlug(method?.slug) ?? pricing.decorations[0],
-      }).perUnit
-    : // The product was deleted or lost its price since the design was saved:
-      // honour the estimate the customer was shown.
-      Number(snap.unitPrice ?? 0);
+  // Each colour is its own line, priced on its own sizes.
+  const unitPrices = colorways.map((cw) =>
+    pricing
+      ? priceJob(pricing, {
+          qty: Math.max(combinedQty, 1),
+          pieces: piecesFromSizes(cw.colourName, cw.sizeQuantities ?? {}),
+          prints,
+          decoration: decorationForMethodSlug(method?.slug) ?? pricing.decorations[0],
+        }).perUnit
+      : // The product was deleted or lost its price since the design was saved:
+        // honour the estimate the customer was shown.
+        Number(snap.unitPrice ?? 0)
+  );
   const setup = pricing ? 0 : Number(snap.setupTotal ?? 0);
 
-  // Combined-quantity per-unit price applied to each colourway's own quantity,
+  // Each colourway's price on its own quantity,
   // matching the designer's grand subtotal (round per line, then sum).
   const subtotal = roundCents(
-    colourwayQtys.reduce((s, q) => s + roundCents(unitPrice * q), 0)
+    colourwayQtys.reduce((s, q, i) => s + roundCents(unitPrices[i] * q), 0)
   );
 
   // Flag when the trustworthy server number departs from the client estimate by
@@ -464,8 +468,7 @@ export async function placeOrderAction(
     .single();
   if (orderErr) return { error: orderErr.message };
 
-  // Same artwork on every colourway, so every line gets the same server-priced
-  // unit + the same pre-filled decoration spec (measured size + colour count
+  // Same artwork on every colourway, so every line gets the same pre-filled decoration spec (measured size + colour count
   // from the designer). Setup is a single shared fee on the first line so the
   // line totals sum to the order's subtotal + setup.
   const baseDecorations = decorationsFromSnapshot(snap);
@@ -480,9 +483,9 @@ export async function placeOrderAction(
     colour: asJson({ name: cw.colourName ?? null, hex: cw.colourHex ?? null }),
     size_quantities: asJson(cw.sizeQuantities ?? {}),
     decoration_method_id: design.decoration_method_id,
-    unit_price: unitPrice,
+    unit_price: unitPrices[i],
     setup_fee: i === 0 ? setup : 0,
-    line_total: roundCents(roundCents(unitPrice * colourwayQtys[i]) + (i === 0 ? setup : 0)),
+    line_total: roundCents(roundCents(unitPrices[i] * colourwayQtys[i]) + (i === 0 ? setup : 0)),
     ...(decorations ? { decorations: asJson(decorations) } : {}),
   }));
   const { error: liErr } = await service.from("line_items").insert(lineRows);

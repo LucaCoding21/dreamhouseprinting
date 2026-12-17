@@ -1,12 +1,13 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { requirePermission } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { ssListAllStyles, ssImageUrl } from "@/lib/ss/client";
 import { buildProductDraft } from "@/lib/ss/transform";
 import type { Json, Database } from "@/lib/db/types";
-import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
+import { PRICING_RECIPE_TAG, getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
+import { cleanOwnPricing, type OwnPricing } from "@/lib/pricing/recipe";
 
 type ProductUpdate = Database["public"]["Tables"]["products"]["Update"];
 
@@ -153,6 +154,7 @@ export async function importStyleAction(styleId: number): Promise<{ productId?: 
         colours: asJson(draft.colours),
         sizes: asJson(draft.sizes),
         wholesale_cost: draft.wholesaleCost,
+        pricing_rules: asJson({ costs: draft.costs }),
         stock_status: draft.stockStatus,
         allowed_decoration_method_ids: allowed,
         lead_time_days: 7,
@@ -182,6 +184,16 @@ export interface ProductConfigInput {
   enabledSizes?: string[];   // names of S&S sizes offered (subset)
   thumbnailColour?: string | null; // colour pinned as the card thumbnail (null = auto)
   thumbnailView?: "model" | "flat"; // which of the pinned colour's shots to show (default: model)
+  /** This product's own numbers, or null to follow the shop. */
+  ownPricing?: OwnPricing | null;
+}
+
+const rulesObject = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+
+/** A price changed: the shop, the designer and the home page's quick quote all show it. */
+function refreshPrices() {
+  updateTag(PRICING_RECIPE_TAG);
+  revalidatePath("/", "layout");
 }
 
 /** Update Admin-owned product configuration. S&S-owned fields are not touched here. */
@@ -238,12 +250,23 @@ export async function updateProductAction(
     }
   }
 
+  if (input.ownPricing !== undefined) {
+    const { data: prod, error } = await supabase.from("products").select("pricing_rules").eq("id", id).single();
+    if (error) return { error: error.message };
+    const rules = { ...rulesObject(prod.pricing_rules) };
+    const own = cleanOwnPricing(input.ownPricing);
+    if (own) rules.own = own;
+    else delete rules.own;
+    patch.pricing_rules = asJson(rules);
+  }
+
   const { error } = await supabase.from("products").update(patch).eq("id", id);
   if (error) return { error: error.message };
 
   revalidatePath("/admin/products");
   revalidatePath(`/admin/products/${id}`);
   revalidatePath("/shop");
+  if (input.ownPricing !== undefined) refreshPrices();
   return { ok: true };
 }
 
@@ -254,7 +277,7 @@ export async function syncProductAction(id: string): Promise<{ ok?: boolean; err
 
   const { data: prod } = await supabase
     .from("products")
-    .select("ss_style_id, colours, sizes")
+    .select("ss_style_id, colours, sizes, pricing_rules")
     .eq("id", id)
     .single();
   if (!prod?.ss_style_id) return { error: "Not an S&S-sourced product" };
@@ -287,6 +310,8 @@ export async function syncProductAction(id: string): Promise<{ ok?: boolean; err
         colours: asJson(colours),
         sizes: asJson(sizes),
         wholesale_cost: draft.wholesaleCost,
+        // Own prices live in here too, so add to it rather than replace it.
+        pricing_rules: asJson({ ...rulesObject(prod.pricing_rules), costs: draft.costs }),
         stock_status: draft.stockStatus,
         ss_style_name: draft.ssStyleName,
         ss_last_synced_at: new Date().toISOString(),
@@ -294,8 +319,7 @@ export async function syncProductAction(id: string): Promise<{ ok?: boolean; err
       .eq("id", id);
     if (error) return { error: error.message };
 
-    revalidatePath("/admin/products");
-    revalidatePath(`/admin/products/${id}`);
+    refreshPrices();
     return { ok: true };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Sync failed" };
@@ -313,7 +337,7 @@ export async function setProductFlagsAction(
   if (flags.isActive) {
     const { data: row } = await supabase
       .from("products")
-      .select("wholesale_cost, allowed_decoration_method_ids")
+      .select("wholesale_cost, pricing_rules, allowed_decoration_method_ids")
       .eq("id", id)
       .maybeSingle();
     if (!row || !pricingForProduct(row, await getPricingContext())) {
@@ -382,7 +406,7 @@ export async function setProductsActiveAction(
   const skipped: string[] = [];
   if (active) {
     const [{ data: rows, error }, ctx] = await Promise.all([
-      supabase.from("products").select("id, name, wholesale_cost, allowed_decoration_method_ids").in("id", ids),
+      supabase.from("products").select("id, name, wholesale_cost, pricing_rules, allowed_decoration_method_ids").in("id", ids),
       getPricingContext(),
     ]);
     if (error) return { error: error.message };

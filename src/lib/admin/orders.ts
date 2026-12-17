@@ -152,7 +152,7 @@ export async function getAdminOrder(id: string): Promise<AdminOrderDetail | null
     productIds.length
       ? supabase
           .from("products")
-          .select("id, name, brand, ss_style_name, ss_style_id, colours, wholesale_cost, allowed_decoration_method_ids")
+          .select("id, name, brand, ss_style_name, ss_style_id, colours, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
           .in("id", productIds)
       : Promise.resolve({ data: [] }),
     // Print areas ride along for their per-size limits (select * so this
@@ -169,7 +169,7 @@ export async function getAdminOrder(id: string): Promise<AdminOrderDetail | null
   }[];
   const pricedProducts = await withPricing(
     (productsRes.data ?? []) as (Omit<OrderProduct, "pricing"> &
-      Pick<ProductRow, "wholesale_cost" | "allowed_decoration_method_ids">)[],
+      Pick<ProductRow, "wholesale_cost" | "pricing_rules" | "allowed_decoration_method_ids">)[],
   );
   const products: OrderProduct[] = pricedProducts.map((p) => ({
     ...p,

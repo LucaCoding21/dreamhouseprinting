@@ -17,6 +17,7 @@ import { AddItemRow } from "@/components/admin/AddItemRow";
 import { formatCAD, roundCents } from "@/lib/money";
 import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
 import { suggestLineUnitPrice } from "@/lib/pricing/quote";
+import { piecesFromSizes } from "@/lib/pricing/recipe";
 import { PROVINCES, calcTax } from "@/lib/pricing/tax";
 import { resolveTaxProvince, taxRateLabel } from "@/lib/orders/pricingMath";
 import { STATUS_META, TRACKER_STAGES, statusStageIndex } from "@/lib/orderStatus";
@@ -239,7 +240,12 @@ export function NewOrderClient({
       (sum, other) => (other.kind === "catalog" && other.productId === it.productId ? sum + itemQty(other) : sum),
       0,
     );
-    return suggestLineUnitPrice(product.pricing, it.spots, Math.max(combined, 1));
+    return suggestLineUnitPrice(
+      product.pricing,
+      it.spots,
+      Math.max(combined, 1),
+      piecesFromSizes(it.colourName, Object.fromEntries(it.sizes)),
+    );
   }
 
   /**
@@ -1213,7 +1219,7 @@ function NewItemCard({
                       productName={product.name}
                       colours={product.colours}
                       currentName={item.colourName}
-                      onPick={(name) => onPatch((p) => ({ ...p, colourName: name }))}
+                      onPick={(name) => onPatchPriced((p) => ({ ...p, colourName: name }))}
                     />
                   )}
                 </>

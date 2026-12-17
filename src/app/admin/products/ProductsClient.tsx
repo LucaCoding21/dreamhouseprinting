@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/use-toast";
 import { formatCAD } from "@/lib/money";
 import { shopUnitPrice } from "@/lib/pricing/quote";
+import { parsePriceRules } from "@/lib/pricing/recipe";
 import { productPrimaryImage } from "@/lib/productImage";
 import type { PricedProductRow, CategoryRow } from "@/lib/db/rows";
 import { BulkProductActions, SelectBox } from "./BulkProductActions";
@@ -36,6 +37,7 @@ function ProductStatus({ product, className }: { product: PricedProductRow; clas
       )}
       {product.is_featured && <span className="text-dream-muted">Best seller</span>}
       {!product.pricing && <span className="font-medium text-dream-warn">No pricing</span>}
+      {parsePriceRules(product.pricing_rules).own && <span className="text-dream-muted">Own price</span>}
     </div>
   );
 }

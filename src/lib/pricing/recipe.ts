@@ -6,9 +6,11 @@
  *                   + printing, per print, cheaper as the order grows
  *                   + shipping, built in
  *
- * The numbers live in the `settings` table under "pricing_recipe" and are
- * edited on Admin, Pricing. A product only brings its blank cost, so there is
- * nothing to keep in step: change the recipe and every product follows.
+ * The shop's numbers live in the `settings` table under "pricing_recipe" and
+ * are edited on Admin, Pricing. A product brings its blank cost (by colour and
+ * size) and, only if Julian says so, its own version of some of the numbers.
+ * Both sit in products.pricing_rules. A number a product doesn't override keeps
+ * following the shop.
  *
  * The customer always sees one number per piece. Setup is a part of that
  * number, never a separate line, so nothing else may charge it again.
@@ -138,12 +140,125 @@ export function decorationForMethodSlug(slug: string | null | undefined): QuoteD
  * the browser, so it carries the marked-up garment and never the blank cost.
  */
 export interface ProductPricing {
-  /** Garment after markup, per piece. */
+  /** Garment after markup, per piece: a regular size in most colours. */
   garment: number;
+  /** Garment after markup where the colour or size changes it. Absent = one price. */
+  garments?: GarmentPrices[];
   shipping: number;
   /** Decorations this product can be sold with, default first. Never empty. */
   decorations: QuoteDecoration[];
   rates: Partial<Record<QuoteDecoration, { setup: number; printing: PrintingRow[] }>>;
+}
+
+/** Colours that share a price, what a regular size costs in them, and the sizes that differ. */
+export interface GarmentPrices {
+  colours: string[];
+  regular: number;
+  sizes: Record<string, number>;
+}
+
+/** What the supplier charges for a blank, same shape as the customer side. */
+export type BlankCosts = GarmentPrices[];
+
+/** One product's own numbers. Anything missing follows the shop. */
+export interface OwnPricing {
+  markupPct?: number;
+  /** Dollars per piece on top, or off when negative. */
+  extra?: number;
+  shippingPerPiece?: number;
+  decorations?: Partial<Record<QuoteDecoration, { setup?: number; printing?: PrintingRow[] }>>;
+}
+
+/** The parts of products.pricing_rules that set prices. */
+export interface ProductPriceRules {
+  costs: BlankCosts;
+  own: OwnPricing | null;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Own numbers, repaired. Null when nothing is left that differs from the shop. */
+export function cleanOwnPricing(raw: unknown): OwnPricing | null {
+  if (!isObj(raw)) return null;
+  const own: OwnPricing = {};
+  if (isNum(raw.markupPct)) own.markupPct = raw.markupPct;
+  if (isNum(raw.shippingPerPiece)) own.shippingPerPiece = roundCents(raw.shippingPerPiece);
+  // The one number that may be negative: money off this product.
+  if (typeof raw.extra === "number" && Number.isFinite(raw.extra) && roundCents(raw.extra) !== 0)
+    own.extra = roundCents(raw.extra);
+  const decorations: NonNullable<OwnPricing["decorations"]> = {};
+  for (const d of DECORATIONS) {
+    const r = isObj(raw.decorations) ? raw.decorations[d] : null;
+    if (!isObj(r)) continue;
+    const printing = cleanRows(r.printing);
+    const next = {
+      ...(isNum(r.setup) ? { setup: roundCents(r.setup) } : {}),
+      ...(printing.length ? { printing } : {}),
+    };
+    if (Object.keys(next).length) decorations[d] = next;
+  }
+  if (Object.keys(decorations).length) own.decorations = decorations;
+  return Object.keys(own).length ? own : null;
+}
+
+/** Read products.pricing_rules. Old keys in there are ignored. */
+export function parsePriceRules(raw: unknown): ProductPriceRules {
+  const v = isObj(raw) ? raw : {};
+  const costs = (Array.isArray(v.costs) ? v.costs : []).flatMap((r): BlankCosts => {
+    if (!isObj(r) || !Array.isArray(r.colours) || !isNum(r.regular) || r.regular <= 0) return [];
+    const sizes = Object.fromEntries(
+      Object.entries(isObj(r.sizes) ? r.sizes : {}).filter((e): e is [string, number] => isNum(e[1]) && e[1] > 0),
+    );
+    return [{ colours: r.colours.map(String), regular: r.regular, sizes }];
+  });
+  return { costs, own: cleanOwnPricing(v.own) };
+}
+
+/** The shop's numbers with this product's own on top. */
+export function applyOwnPricing(recipe: PricingRecipe, own: OwnPricing | null): PricingRecipe {
+  if (!own) return recipe;
+  const decorations = {} as PricingRecipe["decorations"];
+  for (const d of DECORATIONS) {
+    decorations[d] = {
+      setup: own.decorations?.[d]?.setup ?? recipe.decorations[d].setup,
+      printing: own.decorations?.[d]?.printing ?? recipe.decorations[d].printing,
+    };
+  }
+  return {
+    markupPct: own.markupPct ?? recipe.markupPct,
+    shippingPerPiece: own.shippingPerPiece ?? recipe.shippingPerPiece,
+    decorations,
+  };
+}
+
+/** Only what differs from the shop, so every other number keeps following it. */
+export function ownPricingFrom(recipe: PricingRecipe, edited: PricingRecipe, extra: number): OwnPricing | null {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const decorations: NonNullable<OwnPricing["decorations"]> = {};
+  for (const d of DECORATIONS) {
+    const [shop, mine] = [recipe.decorations[d], edited.decorations[d]];
+    decorations[d] = {
+      ...(mine.setup !== null && mine.setup !== shop.setup ? { setup: mine.setup } : {}),
+      ...(mine.printing.length && !same(mine.printing, shop.printing) ? { printing: mine.printing } : {}),
+    };
+  }
+  return cleanOwnPricing({
+    ...(edited.markupPct !== recipe.markupPct ? { markupPct: edited.markupPct } : {}),
+    ...(edited.shippingPerPiece !== recipe.shippingPerPiece ? { shippingPerPiece: edited.shippingPerPiece } : {}),
+    extra,
+    decorations,
+  });
+}
+
+/** The columns a product is priced from. */
+export interface PriceSource {
+  wholesale_cost: number | null;
+  pricing_rules: unknown;
+}
+
+/** What a regular blank costs in most colours. */
+export function regularBlankCost(product: PriceSource): number {
+  return parsePriceRules(product.pricing_rules).costs[0]?.regular ?? product.wholesale_cost ?? 0;
 }
 
 /**
@@ -151,12 +266,15 @@ export interface ProductPricing {
  * the decorations it allows has numbers yet.
  */
 export function productPricing(
-  blankCost: number | null | undefined,
-  recipe: PricingRecipe,
+  product: PriceSource,
+  shopRecipe: PricingRecipe,
   /** Decorations the product allows; omit to allow all of them. */
   allowed?: QuoteDecoration[],
 ): ProductPricing | null {
+  const { costs, own } = parsePriceRules(product.pricing_rules);
+  const blankCost = costs[0]?.regular ?? product.wholesale_cost;
   if (!blankCost || !(blankCost > 0)) return null;
+  const recipe = applyOwnPricing(shopRecipe, own);
   const decorations = DECORATIONS.filter(
     (d) => isDecorationPriced(recipe.decorations[d]) && (!allowed || allowed.includes(d)),
   );
@@ -166,12 +284,41 @@ export function productPricing(
     const r = recipe.decorations[d];
     rates[d] = { setup: r.setup ?? 0, printing: r.printing };
   }
+  const sell = (cost: number) =>
+    Math.max(0, roundCents(cost * (1 + recipe.markupPct / 100) + (own?.extra ?? 0)));
+  const varies = costs.length > 1 || costs.some((c) => Object.keys(c.sizes).length > 0);
   return {
-    garment: roundCents(blankCost * (1 + recipe.markupPct / 100)),
+    garment: sell(blankCost),
+    ...(varies
+      ? {
+          garments: costs.map((c) => ({
+            colours: c.colours,
+            regular: sell(c.regular),
+            sizes: Object.fromEntries(Object.entries(c.sizes).map(([s, cost]) => [s, sell(cost)])),
+          })),
+        }
+      : {}),
     shipping: recipe.shippingPerPiece,
     decorations,
     rates,
   };
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The garment's price in one colour and size. Unknown ones count as regular. */
+export function garmentPrice(pricing: ProductPricing, colour?: string | null, size?: string | null): number {
+  const group = colour ? pricing.garments?.find((g) => g.colours.some((c) => sameName(c, colour))) : undefined;
+  const from = group ?? pricing.garments?.[0];
+  if (!from) return pricing.garment;
+  const bySize = size ? Object.entries(from.sizes).find(([s]) => sameName(s, size)) : undefined;
+  return bySize ? bySize[1] : from.regular;
+}
+
+/** What a size adds to the regular price of that colour, e.g. 3.05 for a 2XL. */
+export function sizeExtra(pricing: ProductPricing | null, colour: string | null | undefined, size: string): number {
+  if (!pricing) return 0;
+  return roundCents(garmentPrice(pricing, colour, size) - garmentPrice(pricing, colour));
 }
 
 /* --------------------------------- job prices --------------------------------- */
@@ -184,8 +331,21 @@ export interface QuotePrint {
   decoration?: QuoteDecoration;
 }
 
-export interface JobInput {
+/** Pieces of one size in one colour. */
+export interface Pieces {
+  colour?: string | null;
+  size?: string | null;
   qty: number;
+}
+
+export interface JobInput {
+  /** The whole job, which is what the quantity breaks look at. */
+  qty: number;
+  /**
+   * What is being priced, by colour and size. The price is the average over
+   * these, so quantity times price holds. Omit for a regular size.
+   */
+  pieces?: Pieces[];
   prints: QuotePrint[];
   /** Technique for prints that don't name their own. */
   decoration: QuoteDecoration;
@@ -221,6 +381,22 @@ function techniqueFor(pricing: ProductPricing, wanted: QuoteDecoration | undefin
   return pricing.rates[fallback] ? fallback : pricing.decorations[0];
 }
 
+/** Garment price per piece over a mix of colours and sizes. */
+function averageGarment(pricing: ProductPricing, pieces: Pieces[] | undefined): number {
+  if (!pieces?.length) return pricing.garment;
+  const counted = pieces.filter((p) => p.qty > 0);
+  // Nothing entered yet: a regular size in the colour they are looking at.
+  if (!counted.length) return garmentPrice(pricing, pieces[0].colour);
+  const qty = counted.reduce((n, p) => n + p.qty, 0);
+  return counted.reduce((sum, p) => sum + garmentPrice(pricing, p.colour, p.size) * p.qty, 0) / qty;
+}
+
+/** One colour's size run as pieces to price. */
+export function piecesFromSizes(colour: string | null | undefined, sizes: Record<string, number>): Pieces[] {
+  const rows = Object.entries(sizes).map(([size, qty]) => ({ colour, size, qty: Number(qty) || 0 }));
+  return rows.length ? rows : [{ colour, qty: 0 }];
+}
+
 /**
  * Price a job. Each print pays its own setup and its own printing, so a
  * 1 colour front with a 3 colour back is four screens and two printing charges.
@@ -246,7 +422,7 @@ export function priceJob(pricing: ProductPricing, input: JobInput): JobPrice {
   });
 
   const parts = {
-    garment: pricing.garment,
+    garment: averageGarment(pricing, input.pieces),
     setup: setupTotal / qty,
     printing,
     shipping: pricing.shipping,
