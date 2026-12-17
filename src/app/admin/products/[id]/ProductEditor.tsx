@@ -593,8 +593,8 @@ export function ProductEditor({
               </div>
               <div className="flex items-center justify-between">
                 <div>
-                  <Label>Featured</Label>
-                  <p className="text-xs text-dream-muted">Top-5 favourites row</p>
+                  <Label>Best seller</Label>
+                  <p className="text-xs text-dream-muted">Listed under Best Sellers in the shop nav</p>
                 </div>
                 <Switch checked={isFeatured} onCheckedChange={(v) => flag({ isFeatured: v })} />
               </div>

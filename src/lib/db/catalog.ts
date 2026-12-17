@@ -18,6 +18,8 @@ export interface ProductFilter {
   /** Substring matched against the stored S&S brand name (e.g. "Gildan"). */
   brand?: string;
   decorationMethodId?: string;
+  /** Only products Julian marked as best sellers (the `is_featured` flag). */
+  bestSellersOnly?: boolean;
   sort?: "newest" | "name" | "featured";
   limit?: number;
 }
@@ -153,6 +155,7 @@ export async function getActiveProducts(filter: ProductFilter = {}): Promise<Pri
     }
   }
   if (filter.brand) q = q.ilike("brand", `%${filter.brand}%`);
+  if (filter.bestSellersOnly) q = q.eq("is_featured", true);
   if (filter.decorationMethodId) q = q.contains("allowed_decoration_method_ids", [filter.decorationMethodId]);
 
   if (filter.sort === "name") q = q.order("name", { ascending: true });

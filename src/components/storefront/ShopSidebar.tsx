@@ -11,10 +11,13 @@ import type { CategoryRow } from "@/lib/db/rows";
 export function ShopSidebar({
   categories,
   activeSlug,
+  bestSellersActive = false,
   className,
 }: {
   categories: CategoryRow[];
   activeSlug?: string;
+  /** True on /shop?collection=best-sellers. */
+  bestSellersActive?: boolean;
   className?: string;
 }) {
   const majors = categories
@@ -27,25 +30,32 @@ export function ShopSidebar({
       .sort((a, b) => a.display_order - b.display_order);
 
   const isActive = (slug: string) => activeSlug === slug;
+  const topLink = (active: boolean) =>
+    cn(
+      "mb-1 block rounded-lg px-3 py-2 font-display font-semibold transition-colors",
+      active
+        ? "bg-white text-dream-purple-selected shadow-[0_1px_2px_rgba(27,20,88,0.04)]"
+        : "text-dream-ink hover:bg-white",
+    );
 
   return (
     <nav
       aria-label="Catalog categories"
       className={cn(
-        "rounded-2xl border border-dream-line bg-dream-lavender-mist p-3 text-sm",
+        "text-sm",
         className,
       )}
     >
-      <Link
-        href="/shop"
-        className={cn(
-          "mb-1 block rounded-lg px-3 py-2 font-display font-semibold transition-colors",
-          !activeSlug
-            ? "bg-dream-lavender-soft text-dream-purple-selected"
-            : "text-dream-ink hover:bg-dream-lavender-soft",
-        )}
-      >
+      <Link scroll={false} href="/shop" className={topLink(!activeSlug && !bestSellersActive)}>
         All Products
+      </Link>
+      {/* Not a real category: the products Julian marks "Best seller" in Admin. */}
+      <Link
+        scroll={false}
+        href="/shop?collection=best-sellers"
+        className={topLink(bestSellersActive)}
+      >
+        Best Sellers
       </Link>
 
       <ul className="space-y-0.5">
@@ -53,13 +63,13 @@ export function ShopSidebar({
           const subs = childrenOf(cat.id);
           return (
             <li key={cat.id}>
-              <Link
+              <Link scroll={false}
                 href={`/shop?category=${cat.slug}`}
                 className={cn(
                   "block rounded-lg px-3 py-2 font-display font-semibold transition-colors",
                   isActive(cat.slug)
-                    ? "bg-dream-lavender-soft text-dream-purple-selected"
-                    : "text-dream-ink hover:bg-dream-lavender-soft",
+                    ? "bg-white text-dream-purple-selected shadow-[0_1px_2px_rgba(27,20,88,0.04)]"
+                    : "text-dream-ink hover:bg-white",
                 )}
               >
                 {cat.name}
@@ -68,7 +78,7 @@ export function ShopSidebar({
                 <ul className="mb-1 ml-3 border-l border-dream-line pl-2">
                   {subs.map((sub) => (
                     <li key={sub.id}>
-                      <Link
+                      <Link scroll={false}
                         href={`/shop?category=${sub.slug}`}
                         className={cn(
                           "block rounded-lg px-3 py-1.5 text-[14px] transition-colors",

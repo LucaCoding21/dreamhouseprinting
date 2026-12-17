@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 // Static import so width/height come from the file itself (the box is
 // reserved before any bytes arrive, so a cold load can't shift the copy).
-import heroPhoto from "../../public/homepage_assets/custom-apparel-vancouver.webp";
+import heroPhoto from "../../public/homepage_assets/custom-apparel-vancouver-v3.webp";
 
 // Hero photo with a pop-in once the image bytes finish downloading. Hidden
 // (opacity 0) before load so we don't get the "image suddenly snaps in"
@@ -38,9 +38,12 @@ export default function HeroImage() {
       />
       <Image
         src={heroPhoto}
-        alt="Custom printed apparel: sweatshirt, tote bag, hat, and t-shirt on a hand-drawn purple background"
+        alt="Custom printed apparel: hoodies, t-shirt, crewnecks, cap and tote bags on a hand-drawn purple background"
         title="Custom apparel and screen printing in Vancouver"
         priority
+        // 90 instead of the default 75: the printed logos and lettering are
+        // the point of this photo and soften visibly at 75.
+        quality={90}
         onLoad={() => setLoaded(true)}
         sizes="(min-width: 1024px) 702px, (min-width: 768px) 55vw, 100vw"
         className={`relative z-10 h-auto w-full max-h-[760px] object-contain sm:max-h-[780px] md:max-h-[820px] ${

@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   getCategories,
@@ -27,15 +28,21 @@ interface ShopSearchParams {
   search?: string;
   brand?: string;
   sort?: string;
+  /** "best-sellers" narrows the grid to the products marked best seller. */
+  collection?: string;
 }
+
+/** The nav's Best Sellers link. */
+const BEST_SELLERS = "best-sellers";
 
 export default async function ShopPage({
   searchParams,
 }: {
   searchParams: Promise<ShopSearchParams>;
 }) {
-  const { category, search, brand, sort } = await searchParams;
-  const filtered = Boolean(category || search || brand);
+  const { category, search, brand, sort, collection } = await searchParams;
+  const bestSellers = collection === BEST_SELLERS;
+  const filtered = Boolean(category || search || brand || bestSellers);
 
   const [categories, majors] = await Promise.all([
     getCategories(),
@@ -57,43 +64,54 @@ export default async function ShopPage({
 
   return (
     <main className="pb-6 sm:pb-8">
-      {/* ---- Hero band: playful lavender, doodles, wavy bottom edge ---- */}
-      {/* Phones get no lavender band and no wave: the hero sits on the same
-          cream as the catalog, so the page reads as one surface and the
-          products start higher. The playful band stays from sm up. */}
-      <section className="relative overflow-hidden bg-[#f8f7fd] sm:bg-dream-lavender-soft">
-        <div className="relative z-10 mx-auto max-w-[96rem] px-4 pb-4 pt-10 sm:px-6 sm:pb-28 sm:pt-14">
-          <header className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-7">
+      {/* ---- Hero band: flat lavender, title + sparkle, search on the right ---- */}
+      {/* Phones get no lavender band: the hero sits on the same cream as the
+          catalog, so the page reads as one surface and the products start
+          higher. From lg the band runs deep enough that the category tiles
+          (pulled up below) straddle its bottom edge. */}
+      <section className="relative bg-[#f8f7fd] sm:bg-dream-lavender-soft">
+        <div className="relative z-10 mx-auto max-w-[96rem] px-4 pb-4 pt-10 sm:px-6 sm:pb-10 sm:pt-12 lg:pb-[174px]">
+          <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between lg:gap-7">
             <div className="relative">
-              <h1 className="font-display font-extrabold text-[24px] leading-[0.95] tracking-tight text-dream-ink sm:text-4xl lg:text-5xl">
+              <h1 className="relative inline-block font-display font-extrabold text-[24px] leading-[0.95] tracking-tight text-dream-ink sm:text-4xl lg:text-5xl">
                 Shop Custom Apparel
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/sticker-sparkles.png"
+                  alt=""
+                  aria-hidden
+                  className="pointer-events-none absolute -right-14 -top-4 hidden h-auto w-12 sm:block"
+                />
               </h1>
               {/* Subtitle is desktop-only: on a phone it cost two lines of the
                   fold for copy the shopper does not need before browsing. */}
-              <p className="mt-5 hidden max-w-sm text-[14px] sm:text-[15px] leading-relaxed text-dream-ink-soft sm:block">
+              <p className="mt-4 hidden max-w-md text-[14px] leading-relaxed text-dream-ink-soft sm:block sm:text-[15px]">
                 Pick a blank, customize it in our designer, and get a free proof before we print.
               </p>
-              <TitleUnderline className="mt-2 hidden h-auto w-44 sm:block sm:w-72" />
             </div>
-            <div className="flex w-full items-center gap-1.5 lg:w-auto lg:-translate-y-12 lg:gap-2.5">
+            <div className="flex w-full items-center gap-1.5 lg:w-auto lg:gap-2.5">
               <ShopSearch />
               <SortSelect value={sort ?? "featured"} />
             </div>
           </header>
         </div>
-        <HeroWave />
       </section>
 
       {/* ---- Body: category tiles + sidebar + grid, on cream ---- */}
-      <div className="relative mx-auto mt-4 max-w-[96rem] px-4 sm:-mt-16 sm:px-6">
-      <div className="flex flex-col gap-8 lg:flex-row lg:gap-16">
+      <div className="relative mx-auto mt-4 max-w-[96rem] px-4 sm:mt-6 sm:px-6">
+      {/* Desktop: photo tiles across the full width, pulled up so they sit
+          half on the lavender band and half on the cream. */}
+      <div className="relative z-10 mb-10 hidden lg:-mt-[150px] lg:block">
+        <CategoryTiles majors={majors} activeSlug={category} allActive={!category && !bestSellers} />
+      </div>
+      <div className="flex flex-col gap-8 lg:flex-row lg:gap-12">
         {/* The full category tree is a desktop pattern. On a phone it dumped
             ~800px of links (every subcategory, always expanded) above the
             first product, so it is hidden below lg in favour of the chip row
             inside the grid column. */}
-        <aside className="hidden lg:block lg:w-72 lg:shrink-0">
+        <aside className="hidden lg:block lg:w-56 lg:shrink-0">
           <div className="lg:sticky lg:top-32">
-            <ShopSidebar categories={categories} activeSlug={category} />
+            <ShopSidebar categories={categories} activeSlug={category} bestSellersActive={bestSellers} />
           </div>
         </aside>
 
@@ -105,20 +123,18 @@ export default async function ShopPage({
             subs={subs}
             activeSlug={category}
             activeMajorSlug={activeMajorSlug}
+            bestSellersActive={bestSellers}
           />
-          <div className="hidden lg:block">
-            {/* Category tiles, 4 majors + an "All Products" catch-all (§3.3.1). */}
-            <CategoryTiles
-              majors={majors}
-              activeSlug={category}
-              allActive={!category}
-            />
-          </div>
-
-          <div className="mt-8">
+          <div className="mt-8 lg:mt-0">
             <ShopQtyProvider>
               {filtered ? (
-                <FilteredView category={category} search={search} brand={brand} sort={sort} />
+                <FilteredView
+                  category={category}
+                  search={search}
+                  brand={brand}
+                  sort={sort}
+                  bestSellers={bestSellers}
+                />
               ) : (
                 <DefaultView sort={sort} />
               )}
@@ -128,37 +144,6 @@ export default async function ShopPage({
       </div>
       </div>
     </main>
-  );
-}
-
-/* --------------------------- Hero decorations ---------------------------- */
-/* Hand-drawn title underline + wavy bottom edge, matching the playful        */
-/* home-page treatment. Purely decorative (aria-hidden).                      */
-
-function TitleUnderline({ className }: { className?: string }) {
-  // Hand-drawn underline asset (public/shop-underline.svg), colour baked in.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/shop-underline.svg" alt="" aria-hidden className={className} />;
-}
-
-function HeroWave() {
-  return (
-    <svg
-      aria-hidden
-      className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-36 w-full text-[#f8f7fd] sm:block sm:h-60 md:h-[18rem]"
-      viewBox="0 0 1440 240"
-      fill="none"
-      preserveAspectRatio="none"
-    >
-      {/* Cream arcs up in a gentle curve over the title on the left (high enough
-          to keep the text on cream, no flat plateau), then rolls through a smooth,
-          shallow trough and a soft wide hump before settling low on the right
-          (clear of the search). Gentle slopes, no deep or sharp valleys. */}
-      <path
-        d="M0 36C220 14 380 8 480 10 600 13 680 24 760 50 830 76 870 108 940 108 1010 108 1040 84 1120 84 1200 84 1245 150 1330 162 1385 168 1418 185 1440 192V240H0Z"
-        fill="currentColor"
-      />
-    </svg>
   );
 }
 
@@ -212,16 +197,18 @@ async function FilteredView({
   search,
   brand,
   sort,
+  bestSellers,
 }: {
   category?: string;
   search?: string;
   brand?: string;
   sort?: string;
+  bestSellers?: boolean;
 }) {
   const dbSort = sort === "name" ? "name" : sort === "newest" ? "newest" : "featured";
   const [cat, fetched] = await Promise.all([
     category ? getCategoryBySlug(category) : Promise.resolve(null),
-    getActiveProducts({ categorySlug: category, search, brand, sort: dbSort }),
+    getActiveProducts({ categorySlug: category, search, brand, sort: dbSort, bestSellersOnly: bestSellers }),
   ]);
 
   // Price sorts run on the computed "from" price (not a stored column).
@@ -236,7 +223,7 @@ async function FilteredView({
     ? `Results for “${search}”`
     : brand
       ? `${brand} products`
-      : cat?.name ?? "Products";
+      : cat?.name ?? (bestSellers ? "Best Sellers" : "Products");
 
   return (
     <div>
@@ -268,7 +255,7 @@ async function FilteredView({
           action={
             <Link
               href="/shop"
-              className="inline-flex h-10 items-center rounded-full bg-dream-purple px-5 text-sm font-bold text-white transition-transform hover:-translate-y-0.5"
+              className="font-display text-sm font-bold text-dream-purple transition-colors hover:text-dream-purple-dark"
             >
               Browse all products
             </Link>
@@ -291,10 +278,12 @@ function CategoryChips({
   subs,
   activeSlug,
   activeMajorSlug,
+  bestSellersActive,
 }: {
   majors: CategoryRow[];
   subs: CategoryRow[];
   activeSlug?: string;
+  bestSellersActive: boolean;
   /** Slug of the major in play, whether it or one of its children is selected. */
   activeMajorSlug?: string;
 }) {
@@ -307,7 +296,8 @@ function CategoryChips({
   return (
     <div className="lg:hidden">
       <div className={row}>
-        <Chip href="/shop" label="All" active={!activeSlug} />
+        <Chip href="/shop" label="All" active={!activeSlug && !bestSellersActive} />
+        <Chip href="/shop?collection=best-sellers" label="Best Sellers" active={bestSellersActive} />
         {majors.map((cat) => (
           <Chip
             key={cat.id}
@@ -358,7 +348,7 @@ function Chip({
   subtle?: boolean;
 }) {
   return (
-    <Link
+    <Link scroll={false}
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -399,7 +389,7 @@ function CategoryTiles({
   allActive: boolean;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 xl:grid-cols-5">
+    <div className="grid grid-cols-5 gap-4">
       <Tile href="/shop" label="All Products" slug="all" active={allActive} />
       {majors.map((cat) => (
         <Tile
@@ -414,6 +404,12 @@ function CategoryTiles({
   );
 }
 
+/**
+ * Photo tile on the same hand-drawn rough card as the home page's
+ * "Ready to print" section. Active = the card fills purple and the label goes
+ * white; no scribble underline. "All Products" has no photo, so it is just its
+ * label centred in the card.
+ */
 function Tile({
   href,
   label,
@@ -425,46 +421,56 @@ function Tile({
   slug: string;
   active: boolean;
 }) {
-  const iconBase = CATEGORY_ICON_FILES[slug] ?? CATEGORY_ICON_FILES.all;
+  const photo = CATEGORY_PHOTOS[slug];
   return (
-    <Link
+    <Link scroll={false}
       href={href}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        // White card, icon centered, label tucked at the bottom.
-        "group flex aspect-[16/10] min-h-28 flex-col items-center justify-center gap-2.5 rounded-2xl border-2 bg-white p-3 transition-all duration-200 hover:-translate-y-1 focus-visible:outline-none ",
-        active
-          ? "border-dream-purple bg-dream-purple/[0.06] shadow-[0_6px_0_0_rgba(118,100,255,0.18)]"
-          : "border-dream-line shadow-sm hover:border-dream-lavender hover:shadow-md",
+        "group rough-card flex h-[190px] flex-col p-1.5 transition-transform duration-200 hover:-translate-y-1",
+        // Fills the rough card's ::before (which draws the card) purple.
+        active && "before:!bg-dream-purple",
       )}
     >
-      <span className="flex h-10 w-10 items-center justify-center">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`/shop-icons/${iconBase}-${active ? "active" : "inactive"}.svg`}
-          alt=""
-          aria-hidden
-          className="h-full w-full object-contain"
-        />
-      </span>
-      <span
-        className={cn(
-          "text-center font-display text-[14px] font-semibold leading-tight sm:text-sm",
-          active ? "text-dream-purple" : "text-dream-ink",
-        )}
-      >
-        {label}
-      </span>
+      {photo ? (
+        <>
+          <span className="relative block min-h-0 flex-1 overflow-hidden rounded-xl">
+            <Image
+              src={photo}
+              alt=""
+              fill
+              sizes="(min-width: 1536px) 280px, 20vw"
+              className="object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          </span>
+          <span
+            className={cn(
+              "block py-2.5 text-center font-daruma text-[22px] leading-none",
+              active ? "text-white" : "text-dream-ink",
+            )}
+          >
+            {label}
+          </span>
+        </>
+      ) : (
+        <span
+          className={cn(
+            "flex flex-1 items-center justify-center text-center font-daruma text-[24px] leading-none",
+            active ? "text-white" : "text-dream-ink",
+          )}
+        >
+          {label}
+        </span>
+      )}
     </Link>
   );
 }
 
-/* Category icon assets in public/shop-icons, keyed by category slug. Each has
-   an `-active` (filled) and `-inactive` (outline) variant; the Tile picks one
-   by state. Colour is baked into the SVGs, so no currentColor tinting. */
-const CATEGORY_ICON_FILES: Record<string, string> = {
-  all: "all",
-  shirts: "shirts",
-  hoodies: "hoodie",
-  "hats-toques": "hat",
-  totes: "bag",
+/* Category photos (the home page's "Ready to print" set), keyed by slug. A
+   category without one (a new one added in Admin) shows its label only. */
+const CATEGORY_PHOTOS: Record<string, string> = {
+  shirts: "/shopbycategories/custom-printed-t-shirts-vancouver.jpg",
+  hoodies: "/shopbycategories/custom-printed-hoodies-vancouver.jpeg",
+  "hats-toques": "/shopbycategories/custom-embroidered-dad-caps-vancouver-v2.webp",
+  totes: "/shopbycategories/custom-tote-bags-vancouver.webp",
 };

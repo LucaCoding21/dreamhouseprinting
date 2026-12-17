@@ -1,4 +1,3 @@
-import Link from "next/link";
 import BehindTheScenes from "@/components/BehindTheScenes";
 import BrandStrip from "@/components/BrandStrip";
 import HeroImage from "@/components/HeroImage";
@@ -7,6 +6,8 @@ import QuoteCard from "@/components/QuoteCard";
 import ShopByCategories from "@/components/ShopByCategories";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
+import PriceMatchBanner from "@/components/PriceMatchBanner";
+import SlowScrollLink from "@/components/SlowScrollLink";
 import Testimonials from "@/components/Testimonials";
 import { priceTags } from "@/lib/pricing";
 import { getQuickQuotePricing } from "@/lib/pricing/recipeServer";
@@ -62,30 +63,12 @@ export default async function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(LOCAL_BUSINESS_LD) }}
       />
       <div className="bg-dream-lavender-soft">
-        <SiteNav />
+        <SiteNav banner={<PriceMatchBanner />} />
       </div>
-
-      <Link
-        href="/contact#coastal-reign"
-        className="block bg-[#c6ff3d] text-[#8f55e5] transition hover:brightness-95"
-      >
-        <p className="mx-auto max-w-[1400px] whitespace-nowrap px-2 py-2 text-center text-[clamp(10px,2.9vw,13px)] font-bold sm:whitespace-normal sm:px-6 sm:text-[15px]">
-          {/* Condensed on mobile AND fluid-sized (2.9vw) so it always sits on
-              ONE line down to 320px, both competitor names stay the hook. */}
-          <span className="sm:hidden">
-            We price match Coastal Reign &amp; Get Bold and{" "}
-            <span className="font-display font-extrabold uppercase">beat it by 5%</span>
-          </span>
-          <span className="hidden sm:inline">
-            We price match Coastal Reign and Get Bold! Submit a request and we&apos;ll{" "}
-            <span className="font-display font-extrabold uppercase tracking-wide">beat it by 5%</span>
-          </span>
-        </p>
-      </Link>
 
       {/* home-hero-* classes hook the short-viewport fit rules in globals.css:
           they only tighten the vertical rhythm once the window is under ~900px
-          tall, so the CTA pair and the "See how it works" cue stay on screen in
+          tall, so the CTA pair and the "Scroll to explore" cue stay on screen in
           a windowed browser. Tall screens render exactly as authored here. */}
       <section className="home-hero mx-auto max-w-[1500px] px-6 pb-0 pt-0 md:px-8 lg:px-10 lg:pb-8 lg:pt-0">
         <div className="home-hero-grid grid items-center gap-1 lg:grid-cols-[1fr_1.1fr] lg:gap-4">
@@ -127,12 +110,12 @@ export default async function Home() {
         </div>
 
         <div className="home-hero-scroll mt-12 flex justify-center lg:mt-24">
-          <a
-            href="#how-it-works"
+          <SlowScrollLink
+            href="#ready-to-print"
             className="group flex flex-col items-center gap-2 text-dream-purple transition-transform hover:-translate-y-0.5"
           >
-            <span className="hidden font-display text-[14px] font-bold uppercase tracking-[0.12em] lg:inline-block">
-              See how it works
+            <span className="hidden font-display text-[12px] font-bold uppercase tracking-[0.1em] lg:inline-block">
+              Scroll to explore
             </span>
             <svg
               aria-hidden="true"
@@ -150,13 +133,13 @@ export default async function Home() {
                   uses so it reads as a pen stroke. */}
               <path d="M 5.4 9.3 C 7.6 11, 10 13, 12 14.9 C 14 13, 16.4 11, 18.6 9.3" />
             </svg>
-          </a>
+          </SlowScrollLink>
         </div>
       </section>
 
-      <HowItWorks />
       <BrandStrip />
       <ShopByCategories prices={priceTags(quickQuotePricing)} />
+      <HowItWorks />
       <QuoteCard pricing={quickQuotePricing} />
       <BehindTheScenes />
       <Testimonials />

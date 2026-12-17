@@ -34,7 +34,7 @@ function ProductStatus({ product, className }: { product: PricedProductRow; clas
       ) : (
         <span className="text-dream-muted">Hidden</span>
       )}
-      {product.is_featured && <span className="text-dream-muted">Featured</span>}
+      {product.is_featured && <span className="text-dream-muted">Best seller</span>}
       {!product.pricing && <span className="font-medium text-dream-warn">No pricing</span>}
     </div>
   );
@@ -205,7 +205,7 @@ export function ProductsClient({
               <option value="any">Any status</option>
               <option value="live">Live in shop</option>
               <option value="hidden">Hidden</option>
-              <option value="featured">Featured</option>
+              <option value="featured">Best sellers</option>
               <option value="unpriced">No pricing</option>
             </Select>
             <span className="shrink-0 text-sm text-dream-muted">

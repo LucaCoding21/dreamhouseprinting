@@ -15,7 +15,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: now,
       changeFrequency: "weekly",
       priority: 1.0,
-      images: [`${SITE_URL}/homepage_assets/custom-apparel-vancouver.webp`],
+      images: [`${SITE_URL}/homepage_assets/custom-apparel-vancouver-v3.webp`],
     },
     {
       url: `${SITE_URL}/services`,

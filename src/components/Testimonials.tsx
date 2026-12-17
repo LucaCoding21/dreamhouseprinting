@@ -54,7 +54,7 @@ export default function Testimonials() {
   return (
     /* pb leaves room for the footer dog peeking up; phones need far less of
        it than the taller desktop dog. */
-    <section className="relative mx-auto max-w-[1700px] px-6 pb-28 pt-12 sm:pb-48 sm:pt-24 lg:px-12 lg:pb-56 lg:pt-32">
+    <section className="relative mx-auto max-w-[1700px] px-6 pb-12 pt-12 sm:pb-20 sm:pt-24 lg:px-12 lg:pb-20 lg:pt-32">
       <h2 className="text-center font-display text-[30px] font-bold leading-[1.02] tracking-tight text-dream-ink sm:text-5xl">
         Reviews
       </h2>

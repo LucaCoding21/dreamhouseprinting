@@ -6,6 +6,7 @@ import ParallaxImage from "@/components/ParallaxImage";
 import Reveal from "@/components/Reveal";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
+import PriceMatchBanner from "@/components/PriceMatchBanner";
 import { priceTags, type PriceTagGroup } from "@/lib/pricing";
 import { getQuickQuotePricing } from "@/lib/pricing/recipeServer";
 
@@ -211,20 +212,8 @@ export default function ServicesPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_LD) }}
       />
       <div className="bg-dream-lavender-soft">
-        <SiteNav />
+        <SiteNav banner={<PriceMatchBanner hideOnPhones />} />
       </div>
-
-      <Link
-        href="/contact#coastal-reign"
-        className="hidden bg-[#c6ff3d] text-[#8f55e5] transition hover:brightness-95 sm:block"
-      >
-        <p className="mx-auto max-w-[1400px] whitespace-nowrap px-4 py-2 text-center text-[14px] font-bold sm:whitespace-normal sm:px-6 sm:text-[15px]">
-          <span className="hidden sm:inline">
-            We price match Coastal Reign and Get Bold! Submit a request and we&apos;ll{" "}
-            <span className="font-display font-extrabold uppercase tracking-wide">beat it by 5%</span>
-          </span>
-        </p>
-      </Link>
 
       <BlobMorphFilter />
 

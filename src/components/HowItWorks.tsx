@@ -76,14 +76,14 @@ const STEPS: Step[] = [
 
 export default function HowItWorks() {
   return (
-    <section id="how-it-works" className="relative mx-auto max-w-[1550px] px-6 pb-24 pt-12 sm:pb-32 sm:pt-28 lg:px-10 lg:pb-40 lg:pt-0">
-      {/* Mobile-only scallops at the bottom edge, white bumps coming up
-          from the next section (ShopByCategories, bg-white) into HIW.
+    <section id="how-it-works" className="relative mx-auto max-w-[1550px] px-6 pb-14 pt-12 sm:pb-20 sm:pt-28 lg:px-10 lg:pb-24 lg:pt-24">
+      {/* Mobile-only scallops at the top edge, white bumps hanging down
+          from the section above (ShopByCategories, bg-white) into HIW.
           Matches the pattern used on /contact and /services. */}
       <svg
         aria-hidden="true"
         preserveAspectRatio="xMidYMid"
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 block h-[28px] w-full lg:hidden"
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 block h-[28px] w-full lg:hidden"
       >
         <defs>
           <pattern
@@ -92,7 +92,7 @@ export default function HowItWorks() {
             height="28"
             patternUnits="userSpaceOnUse"
           >
-            <ellipse cx="60" cy="29" rx="60" ry="29" fill="#ffffff" />
+            <ellipse cx="60" cy="-1" rx="60" ry="29" fill="#ffffff" />
           </pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#hiw-bottom-scallop)" />

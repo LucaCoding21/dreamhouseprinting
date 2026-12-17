@@ -1,6 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 
-// "Brands we print on", a continuous, auto-scrolling logo strip.
+import type React from "react";
+
+// "Trusted by brands like these", a continuous, auto-scrolling logo strip.
 //
 // The marquee works by rendering the SAME row of logos four times inside one
 // flex track and animating the track by -50% (see .animate-brand-marquee in
@@ -8,22 +10,28 @@
 // when the animation loops the scroll never visibly jumps. Four copies (not
 // two) so one half still covers ultra-wide viewports up to ~6400px.
 //
-// Logos live in /public/brands/{slug}.png. Drop official brand art in at the
-// same path (same filename) to swap one out without touching this file.
+// Logos live in /public/brands/clients/. These are Dreamhouse customers, so
+// only add a brand here if Julian has actually printed for them.
+//
+// `h` is the logo's height class. Logos have very different shapes (a wide
+// wordmark vs a square mascot), so a single height would make some read tiny.
 
 type Brand = {
-  slug: string;
+  file: string;
   name: string;
+  h?: string;
 };
 
 const BRANDS: Brand[] = [
-  { slug: "bella-canvas", name: "Bella+Canvas" },
-  { slug: "gildan", name: "Gildan" },
-  { slug: "comfort-colors", name: "Comfort Colors" },
-  { slug: "next-level", name: "Next Level" },
-  { slug: "independent", name: "Independent Trading Co." },
-  { slug: "flexfit", name: "Flexfit" },
-  { slug: "richardson", name: "Richardson" },
+  { file: "amazon.svg", name: "Amazon", h: "h-7 sm:h-9" },
+  { file: "ubc.svg", name: "The University of British Columbia" },
+  { file: "keycafe.svg", name: "Keycafe", h: "h-9 sm:h-11" },
+  { file: "netflix.svg", name: "Netflix", h: "h-6 sm:h-8" },
+  { file: "bocci.svg", name: "Bocci", h: "h-6 sm:h-7" },
+  { file: "buttercrumbs.png", name: "Buttercrumbs", h: "h-12 sm:h-16" },
+  { file: "google.svg", name: "Google" },
+  { file: "movement.png", name: "Movement", h: "h-5 sm:h-6" },
+  { file: "catalyst.svg", name: "Catalyst Community Developments Society", h: "h-10 sm:h-12" },
 ];
 
 function LogoRow({ ariaHidden }: { ariaHidden?: boolean }) {
@@ -33,13 +41,13 @@ function LogoRow({ ariaHidden }: { ariaHidden?: boolean }) {
       aria-hidden={ariaHidden || undefined}
     >
       {BRANDS.map((brand) => (
-        <li key={brand.slug} className="shrink-0">
+        <li key={brand.file} className="shrink-0">
           <img
-            src={`/brands/${brand.slug}.png`}
+            src={`/brands/clients/${brand.file}`}
             alt={ariaHidden ? "" : brand.name}
             loading="lazy"
             decoding="async"
-            className="h-6 w-auto opacity-90 transition duration-200 hover:-translate-y-0.5 hover:opacity-100 sm:h-7"
+            className={`${brand.h ?? "h-7 sm:h-8"} w-auto opacity-90 transition duration-200 hover:-translate-y-0.5 hover:opacity-100`}
           />
         </li>
       ))}
@@ -53,7 +61,7 @@ export default function BrandStrip() {
        one, and a straight border drew a stray line across their base. */
     <section
       aria-label="Trusted by brands like these"
-      className="bg-white pb-8 pt-8 sm:pb-12 sm:pt-12"
+      className="bg-white pb-8 pt-12 sm:pb-12 sm:pt-20"
     >
       <p className="mb-12 text-center font-display text-[14px] font-semibold uppercase tracking-[0.015em] text-dream-ink/60 sm:mb-16 sm:text-sm sm:font-medium sm:text-dream-ink/40">
         Trusted by brands like these
@@ -70,7 +78,12 @@ export default function BrandStrip() {
             "linear-gradient(to right, transparent, black 8%, black 92%, transparent)",
         }}
       >
-        <div className="animate-brand-marquee flex w-max">
+        {/* Slower than the 40s default (in globals.css): at that speed the
+            logos were hard to read as they went by. */}
+        <div
+          className="animate-brand-marquee flex w-max"
+          style={{ "--marquee-duration": "110s" } as React.CSSProperties}
+        >
           <LogoRow />
           <LogoRow ariaHidden />
           <LogoRow ariaHidden />

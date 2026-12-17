@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import ScribbleButton from "./ScribbleButton";
 import { AccountIcon } from "./AccountIcon";
 import CartNavButton from "./CartNavButton";
-import { BRANDS, brandHref } from "@/lib/brands";
+import NavProductsMenu from "./NavProductsMenu";
 import { formatCAD } from "@/lib/money";
 
 /** One type-ahead row from /api/search. */
@@ -22,8 +22,8 @@ type Suggestion = {
 };
 
 const NAV_LINKS = [
-  { label: "Shop All", href: "/shop", rotate: 1 },
-  { label: "Brands", href: "/brands", rotate: -0.75 },
+  { label: "Products", href: "/shop", rotate: 1 },
+  { label: "Best Sellers", href: "/shop?collection=best-sellers", rotate: -0.75 },
   { label: "Services", href: "/services", rotate: -1 },
   { label: "How to Order", href: "/how-to-order", rotate: -0.5 },
   { label: "About", href: "/about", rotate: 1 },
@@ -35,12 +35,11 @@ const NAV_LINKS = [
 /** Starting points inside the search panel, shown until someone types. */
 const POPULAR_SEARCHES = ["T-shirts", "Hoodies", "Embroidery", "Tote bags"];
 const SEARCH_CATEGORIES = [
-  { label: "Apparel", href: "/shop?category=shirts", image: "/products/custom-t-shirts-vancouver.jpg" },
+  // Same photo set as the /shop category tiles, so the two agree.
+  { label: "Apparel", href: "/shop?category=shirts", image: "/shopbycategories/custom-printed-t-shirts-vancouver.jpg" },
   { label: "Headwear", href: "/shop?category=hats-toques", image: "/products/custom-hats-vancouver.jpg" },
-  // Tall photo on a white ground: shown whole, cropping it to a square cut
-  // off the handles and the printed logo.
-  { label: "Bags", href: "/shop?category=totes", image: "/products/custom-tote-bags-vancouver.jpg", contain: true },
-  { label: "Printing services", href: "/services", image: "/custom-screen-printed-tshirts-vancouver.webp" },
+  { label: "Bags", href: "/shop?category=totes", image: "/shopbycategories/custom-tote-bags-vancouver.webp" },
+  { label: "Printing services", href: "/services", image: "/screen-printing-squeegee-vancouver-shop.webp" },
 ];
 
 const MENU_STAGGER_MS = 35;
@@ -66,13 +65,23 @@ const SUN_RAYS = Array.from({ length: 12 }, (_, i) => {
   };
 });
 
-export default function SiteNav() {
+export default function SiteNav({ banner }: { banner?: ReactNode } = {}) {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [spacerH, setSpacerH] = useState<number | null>(null);
+  // Nav row and banner are measured apart: the banner folds away once the
+  // page is scrolled past the hero, but the spacer keeps reserving its room
+  // (it is in the layout at the top of the page), so nothing below jumps.
+  const [navRowH, setNavRowH] = useState<number | null>(null);
+  const [bannerH, setBannerH] = useState(0);
+  const navRowRef = useRef<HTMLDivElement | null>(null);
+  const bannerInnerRef = useRef<HTMLDivElement | null>(null);
+  // True once scrolled past the hero (about one screen): from then on the
+  // nav comes back on scroll-up WITHOUT the banner.
+  const [pastHero, setPastHero] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
   const lastScrollY = useRef(0);
   // The search field lives in a drawer under the nav row at every width.
@@ -190,12 +199,20 @@ export default function SiteNav() {
   // links row renders taller than its raw padding, and the height shifts with
   // breakpoints and the search open/closed state.
   useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-    const update = () => setSpacerH(el.offsetHeight);
+    const row = navRowRef.current;
+    if (!row) return;
+    const update = () => {
+      // +1 for the header's bottom border.
+      const rowH = row.offsetHeight + 1;
+      const bH = bannerInnerRef.current?.offsetHeight ?? 0;
+      setNavRowH(rowH);
+      setBannerH(bH);
+      setSpacerH(rowH + bH);
+    };
     update();
     const ro = new ResizeObserver(update);
-    ro.observe(el);
+    ro.observe(row);
+    if (bannerInnerRef.current) ro.observe(bannerInnerRef.current);
     return () => ro.disconnect();
   }, []);
 
@@ -231,6 +248,7 @@ export default function SiteNav() {
     const onScroll = () => {
       const current = window.scrollY;
       const delta = current - lastScrollY.current;
+      setPastHero(current > window.innerHeight * 0.85);
       if (current <= 80) {
         setHidden(false);
       } else if (delta > 4) {
@@ -241,7 +259,14 @@ export default function SiteNav() {
       lastScrollY.current = current;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // A reload partway down the page starts with the banner folded.
+    const raf = requestAnimationFrame(() =>
+      setPastHero(window.scrollY > window.innerHeight * 0.85),
+    );
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   // Opening the menu forces the nav visible, so closing it doesn't leave
@@ -297,7 +322,25 @@ export default function SiteNav() {
         </defs>
       </svg>
 
-      <div className="relative z-50 mx-auto max-w-[1600px]">
+      {/* Optional promo strip (the price-match banner) sits ABOVE the nav row,
+          inside the fixed header so it scrolls away with it. Negative margins
+          undo the header's side padding so it runs edge to edge. */}
+      {banner && (
+        // grid-rows 0fr/1fr animates the fold to the banner's natural height.
+        <div
+          aria-hidden={pastHero}
+          inert={pastHero}
+          className={`-mx-5 grid transition-[grid-template-rows] duration-300 ease-out xl:-mx-10 ${
+            pastHero ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
+          }`}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div ref={bannerInnerRef}>{banner}</div>
+          </div>
+        </div>
+      )}
+
+      <div ref={navRowRef} className="relative z-50 mx-auto max-w-[1600px]">
         {/* Row 1: logo · nav links · search · sign-in · CTA.
             Logo and links sit together on the left; the icon cluster is the
             only flex-1 wing, so it takes the slack and pins to the right. */}
@@ -348,43 +391,8 @@ export default function SiteNav() {
             className="hidden shrink-0 items-center gap-1.5 nav:flex nav:pl-2 2xl:gap-3 2xl:pl-4"
           >
             {NAV_LINKS.map((link) =>
-              link.label === "Brands" ? (
-                // Hover (or keyboard focus) reveals the brand list; clicking the
-                // label itself navigates to the /brands index page.
-                <div key={link.href} className="group relative">
-                  <ScribbleButton href={link.href} rotate={link.rotate}>
-                    <span className="inline-flex items-center gap-1.5">
-                      {link.label}
-                      <ChevronDownIcon className="h-3 w-3 transition-transform duration-200 group-hover:rotate-180" />
-                    </span>
-                  </ScribbleButton>
-                  {/* Transparent pt-2 keeps the hover region continuous from
-                      the trigger into the panel (no dead gap that drops hover). */}
-                  <div className="invisible absolute left-1/2 top-full z-50 -translate-x-1/2 pt-2 opacity-0 transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-                    <div className="w-64 rounded-2xl border-2 border-dream-purple/20 bg-white p-2 shadow-[0_8px_0_0_rgba(118,100,255,0.12)]">
-                      <ul className="flex flex-col">
-                        {BRANDS.map((b) => (
-                          <li key={b.brand}>
-                            <Link
-                              href={brandHref(b.brand)}
-                              className="block rounded-xl px-4 py-2.5 font-display text-[15px] font-medium text-dream-ink transition-colors hover:bg-dream-lavender-soft hover:text-dream-purple"
-                            >
-                              {b.label}
-                            </Link>
-                          </li>
-                        ))}
-                        <li className="mt-1 border-t border-dream-ink/10 pt-1">
-                          <Link
-                            href={link.href}
-                            className="block rounded-xl px-4 py-2.5 font-display text-[15px] font-bold text-dream-purple transition-colors hover:bg-dream-lavender-soft"
-                          >
-                            All brands
-                          </Link>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
+              link.label === "Products" ? (
+                <NavProductsMenu key={link.href} rotate={link.rotate} />
               ) : (
                 <ScribbleButton
                   key={link.href}
@@ -683,12 +691,9 @@ export default function SiteNav() {
                     <Link
                       href="/#quick-quote"
                       onClick={closeSearch}
-                      className="inline-flex items-center gap-1 font-display font-bold text-dream-purple hover:underline"
+                      className="font-display font-bold text-dream-purple hover:underline"
                     >
                       Get a quick quote
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
-                        <path d="M9 6l6 6-6 6" />
-                      </svg>
                     </Link>
                   </div>
                 </div>
@@ -749,7 +754,7 @@ export default function SiteNav() {
           // links in the space BELOW it, not in the full viewport: the old
           // pt-20/pb-24 padding had the first link hugging the header with
           // the slack all at the bottom, which read as "pushed to the top".
-          style={{ paddingTop: spacerH ?? 61 }}
+          style={{ paddingTop: navRowH != null ? navRowH + (pastHero ? 0 : bannerH) : 61 }}
         >
           <div
             onClick={(e) => {
@@ -833,6 +838,13 @@ export default function SiteNav() {
         header height (logo height + 48px padding + 1px border) or everything
         below the nav renders shifted up under the fixed header until JS runs
         (the price-match banner was getting clipped 33px at lg). */}
+    {/* Before hydration the banner's height is unknown, so an invisible,
+        inert copy of it holds that room until the measurement takes over. */}
+    {banner && spacerH == null && (
+      <div aria-hidden="true" inert className="invisible">
+        {banner}
+      </div>
+    )}
     <div
       aria-hidden="true"
       style={spacerH != null ? { height: spacerH } : undefined}
@@ -859,25 +871,6 @@ function SketchSearchIcon(props: React.SVGProps<SVGSVGElement>) {
     >
       <path d="M13.1 4.5C8.9 3.7 5 6.7 5 10.5c0 3.6 3.2 6.4 6.8 5.8 3.3-.5 5.5-4 4.5-7.2-.6-2.1-2.6-3.9-5.1-4.4" />
       <path d="M15.3 14.7c1.6 1.4 3.1 2.9 4.7 4.6" />
-    </svg>
-  );
-}
-
-/** Hand-drawn chevron, a single wobbly down-stroke for the Brands dropdown
- *  cue, matching the sketched aesthetic. */
-function ChevronDownIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="M5 8.5c2.6 2.7 4.8 5 7 7.2 2.2-2.2 4.5-4.6 7-7.4" />
     </svg>
   );
 }

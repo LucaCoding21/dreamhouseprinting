@@ -18,32 +18,46 @@ export const metadata: Metadata = {
 // ────────────────────────────────────────────────────────────────────────────
 
 type StartOption = {
-  icon: "cart" | "clipboard";
   title: string;
   description: string;
   href: string;
   cta: string;
-  tone: "purple" | "white";
+  primary: boolean;
+  dog: { src: string; alt: string; width: number; height: number };
 };
 
 const START_OPTIONS: StartOption[] = [
   {
-    icon: "cart",
     title: "Design it online",
     description:
-      "Browse the shop, pick your product and colour, then drop your art onto it in the designer. You'll see a live price and a mockup before you send it over.",
+      "Pick a product and colour, drop your art onto it, and watch the price and mockup update as you go.",
     href: "/shop",
     cta: "Start designing",
-    tone: "purple",
+    primary: true,
+    // Animated: the "Printing begins" dog from the home page's How It Works,
+    // trimmed of its empty margins.
+    dog: {
+      src: "/how-to-order-design-dog.webp",
+      alt: "Our dog mascot lying on a fresh tee covered in paw prints",
+      width: 560,
+      height: 297,
+    },
   },
   {
-    icon: "clipboard",
     title: "Get a quick quote",
     description:
-      "Not ready to design? Tell us the product, quantity, and print, and we'll get you an instant estimate. Upload art now or send it later, whatever's easiest.",
+      "Tell us the product, quantity and print for an instant estimate. Send your art now or later.",
     href: "/#quick-quote",
     cta: "Get a quote",
-    tone: "white",
+    primary: false,
+    dog: {
+      // Animated: the "Tell us what you need" dog from the home page's How It
+      // Works, trimmed of its empty margins.
+      src: "/how-to-order-quote-dog.webp",
+      alt: "Our dog mascot wondering which tee to get",
+      width: 560,
+      height: 479,
+    },
   },
 ];
 
@@ -232,164 +246,70 @@ function Hero() {
 function StartOptions() {
   const [designIt, quickQuote] = START_OPTIONS;
   return (
-    <section className="mx-auto max-w-[1500px] px-6 pb-8 pt-20 lg:px-10 lg:pt-28">
-      <div className="grid items-start gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:gap-16">
-        {/* Left column, heading + intro only. */}
-        <Reveal variant="up">
-          <div className="lg:pt-4">
-            <h2 className="font-display text-[44px] font-bold leading-[0.98] tracking-tight text-dream-ink sm:text-[56px] lg:text-[84px]">
-              Two ways
-              <br />
-              to start
-            </h2>
-            <p className="mt-10 max-w-[480px] text-[14px] leading-relaxed text-dream-ink-soft sm:text-base">
-              Pick whichever fits how you like to work. Both land in the same
-              place, with us reviewing your order and sending a proof. Not sure
-              which one? Start a design to see live pricing and a mockup, or send
-              a quick quote and we&apos;ll map out the details with you.
-            </p>
-          </div>
-        </Reveal>
+    <section className="mx-auto max-w-[1100px] px-6 pb-8 pt-20 text-center lg:px-10 lg:pt-28">
+      <Reveal variant="up">
+        <h2 className="font-display text-[36px] font-bold leading-[1.05] tracking-tight text-dream-ink sm:text-[44px] lg:text-[52px]">
+          Two ways to start
+        </h2>
+        <p className="mt-4 text-[15px] text-dream-ink-soft sm:text-base">
+          Pick whichever fits how you like to work.
+        </p>
+      </Reveal>
 
-        {/* Right column, a bento of mixed-size tiles: the two start options,
-            two studio photos, and a small accent tile. On phones the 6-col
-            bento becomes a simple 2-col stack (option cards full width, photo
-            + accent side by side, second photo a full-width strip); the
-            original bento returns untouched from sm up. */}
-        <Reveal variant="up" delay={120}>
-          <div className="grid grid-cols-2 gap-3 sm:auto-rows-[104px] sm:grid-cols-6 sm:gap-4">
-            {/* Option 1, large, top-left */}
-            <Reveal
-              variant="pop"
-              className="col-span-2 sm:col-start-1 sm:col-span-4 sm:row-start-1 sm:row-span-3"
-            >
-              <BentoOption opt={designIt} className="h-full" />
-            </Reveal>
-
-            {/* Photo, top-right */}
-            <div className="relative h-36 overflow-hidden rounded-[22px] ring-1 ring-dream-ink/10 sm:col-start-5 sm:col-span-2 sm:row-start-1 sm:row-span-2 sm:h-auto">
-              <Image
-                src="/custom-printed-tshirts-vancouver.jpeg"
-                alt="Custom printed t-shirts from our Vancouver studio"
-                fill
-                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 30vw, 260px"
-                className="object-cover"
-              />
-            </div>
-
-            {/* Accent, small, right */}
-            <div className="flex h-36 items-center justify-center rounded-[22px] bg-dream-sun px-3 text-center sm:col-start-5 sm:col-span-2 sm:row-start-3 sm:row-span-1 sm:h-auto">
-              <span className="font-display text-[16px] sm:text-[17px] font-extrabold leading-tight text-dream-ink">
-                Printed in house
-              </span>
-            </div>
-
-            {/* Photo, bottom-left */}
-            <div className="relative col-span-2 h-40 overflow-hidden rounded-[22px] ring-1 ring-dream-ink/10 sm:col-start-1 sm:col-span-2 sm:row-start-4 sm:row-span-2 sm:h-auto">
-              <Image
-                src="/screen-printing-process-vancouver.jpeg"
-                alt="Screen printing process in our Vancouver shop"
-                fill
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 30vw, 260px"
-                className="object-cover"
-              />
-            </div>
-
-            {/* Option 2, wide, bottom-right */}
-            <Reveal
-              variant="pop"
-              className="col-span-2 sm:col-start-3 sm:col-span-4 sm:row-start-4 sm:row-span-2"
-            >
-              <BentoOption opt={quickQuote} className="h-full" />
-            </Reveal>
-          </div>
-        </Reveal>
+      {/* Two columns with a hand-lettered "or" floating between them (no
+          divider line, per Julian). On phones they stack and the "or" sits
+          between them in the flow. */}
+      <div className="mt-12 grid items-start gap-6 sm:mt-16 md:grid-cols-[1fr_auto_1fr] md:gap-4">
+        <StartColumn opt={designIt} />
+        <span
+          aria-hidden
+          className="self-center py-4 font-daruma text-[26px] text-dream-ink/45 md:-mt-16 md:px-6 md:py-0"
+        >
+          or
+        </span>
+        <StartColumn opt={quickQuote} />
       </div>
+
+      <p className="mx-auto mt-14 max-w-md font-display text-[18px] font-bold leading-snug text-dream-ink sm:mt-16 sm:text-[20px]">
+        Either way, you get a free proof to approve before anything prints.
+      </p>
     </section>
   );
 }
 
-function BentoOption({
-  opt,
-  className,
-}: {
-  opt: StartOption;
-  className: string;
-}) {
-  const purple = opt.tone === "purple";
+function StartColumn({ opt }: { opt: StartOption }) {
   return (
-    <div
-      className={`flex flex-col rounded-[22px] p-6 shadow-[7px_7px_0_0_rgba(27,20,88,0.9)] ring-1 ring-dream-ink/10 transition-transform duration-300 ease-out hover:-translate-y-1 ${
-        purple ? "bg-dream-lime text-dream-ink" : "bg-white text-dream-ink"
-      } ${className}`}
-    >
-      <span
-        className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
-          purple ? "bg-dream-ink text-white" : "bg-dream-sun text-dream-ink"
-        }`}
-      >
-        <StartIcon name={opt.icon} />
-      </span>
-      <h3 className="mt-4 font-display text-[24px] font-bold leading-tight text-dream-ink">
-        {opt.title}
-      </h3>
-      <p
-        className={`mt-2 flex-1 text-[14px] leading-relaxed ${
-          purple ? "text-dream-ink/75" : "text-dream-ink-soft"
-        }`}
-      >
-        {opt.description}
-      </p>
-      <Link
-        href={opt.href}
-        className={`group mt-4 inline-flex w-fit items-center gap-2 rounded-full px-6 py-2.5 font-display text-[14px] font-bold transition-transform hover:-translate-y-0.5 ${
-          purple ? "bg-dream-ink text-white" : "bg-dream-purple text-white"
-        }`}
-      >
-        {opt.cta}
-        <svg
-          aria-hidden
-          viewBox="0 0 24 24"
-          className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+    <Reveal variant="up">
+      <div className="flex flex-col items-center">
+        <div className="flex h-40 w-full max-w-[300px] items-end justify-center sm:h-48">
+          {/* Plain <img> like the home page's How It Works: these are animated
+              webps, and next/image would serve a still first frame. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={opt.dog.src}
+            alt={opt.dog.alt}
+            width={opt.dog.width}
+            height={opt.dog.height}
+            loading="lazy"
+            className="max-h-full w-auto max-w-full object-contain"
+          />
+        </div>
+        <h3 className="mt-6 font-display text-[24px] font-bold leading-tight text-dream-ink sm:text-[28px]">
+          {opt.title}
+        </h3>
+        <p className="mt-3 max-w-[380px] text-balance text-[15px] leading-relaxed text-dream-ink-soft">
+          {opt.description}
+        </p>
+        <Link
+          href={opt.href}
+          className={`rough-pill mt-7 inline-flex items-center justify-center px-8 py-3 font-display text-[15px] font-bold transition-transform hover:-translate-y-0.5 ${
+            opt.primary ? "rough-pill-filled text-white" : "rough-pill-outline text-dream-purple"
+          }`}
         >
-          <path d="M5 12h14M13 6l6 6-6 6" />
-        </svg>
-      </Link>
-    </div>
-  );
-}
-
-function StartIcon({ name }: { name: StartOption["icon"] }) {
-  const common = {
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.9,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    className: "h-7 w-7",
-    "aria-hidden": true,
-  };
-  if (name === "cart") {
-    return (
-      <svg {...common}>
-        <circle cx="9" cy="20" r="1.4" />
-        <circle cx="18" cy="20" r="1.4" />
-        <path d="M2.5 3h2.2l2.2 11.2a1.6 1.6 0 0 0 1.6 1.3h8.4a1.6 1.6 0 0 0 1.6-1.2L21.5 7H6" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common}>
-      <rect x="5" y="4" width="14" height="17" rx="2.2" />
-      <path d="M9 3.5h6a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" />
-      <path d="M8.5 12h7M8.5 16h5" />
-    </svg>
+          {opt.cta}
+        </Link>
+      </div>
+    </Reveal>
   );
 }
 

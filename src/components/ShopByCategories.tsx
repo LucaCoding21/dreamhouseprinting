@@ -78,8 +78,8 @@ const CATEGORIES: Category[] = [
 /** `prices` fills the "from $X" tags, worked out from the live pricing. */
 export default function ShopByCategories({ prices }: { prices: Record<PriceTagGroup, string | null> }) {
   return (
-    <section className="relative bg-white">
-      <div className="mx-auto max-w-[1620px] px-6 pt-24 pb-14 sm:pt-28 sm:pb-32 lg:px-12 lg:pt-32 lg:pb-36">
+    <section id="ready-to-print" className="relative scroll-mt-16 bg-white">
+      <div className="mx-auto max-w-[1620px] px-6 pt-10 pb-10 sm:pt-14 sm:pb-16 lg:px-12 lg:pt-16 lg:pb-20">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between sm:gap-10">
           <h2 className="font-display text-[30px] font-bold leading-[1.02] tracking-tight text-dream-ink sm:text-[48px] lg:text-[60px]">
             Ready to print
