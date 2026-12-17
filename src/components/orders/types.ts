@@ -9,6 +9,8 @@ import type { OrderStatus } from "@/lib/db/rows";
  */
 
 export interface OrderViewOrder {
+  /** "pickup" changes the tracker's wording. */
+  fulfillment_method?: string | null;
   id: string;
   order_number: string | null;
   status: OrderStatus;

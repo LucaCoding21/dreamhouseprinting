@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { correctSearchTokens, searchStem, searchTokens } from "@/lib/searchTypos";
 import { getProfile, isStaff } from "@/lib/auth";
 import { withPricing } from "@/lib/pricing/recipeServer";
+import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import type { CategoryRow, ProductRow, PricedProductRow, DecorationMethodRow } from "./rows";
 
 /**
@@ -25,15 +26,33 @@ export interface ProductFilter {
 }
 
 const LIST_COLUMNS =
-  "id, name, brand, photos, colours, sizes, wholesale_cost, pricing_rules, " +
+  "id, name, brand, photos, colours, sizes, " +
   "lead_time_days, stock_status, is_featured, category_id, subcategory_id, allowed_decoration_method_ids";
 
+/** Everything a visitor may read about a product (migration 0019). */
+const PUBLIC_COLUMNS =
+  "id, ss_style_id, ss_part_number, ss_style_name, ss_last_synced_at, brand, name, description, photos, " +
+  "colours, sizes, category_id, subcategory_id, allowed_decoration_method_ids, lead_time_days, stock_status, " +
+  "is_active, is_featured, created_at, updated_at";
+
 /**
- * Work out customer prices, then drop the blank cost: these rows are handed to
- * client components, and what Julian pays for a blank is nobody's business.
+ * Work out customer prices. What Julian pays for a blank can't be read with a
+ * visitor's key, so it is fetched here with the service role, used, and never
+ * leaves the server: these rows are handed to client components.
  */
 async function priced(rows: ProductRow[]): Promise<PricedProductRow[]> {
-  return (await withPricing(rows)).map((r) => ({ ...r, wholesale_cost: null, pricing_rules: {} }));
+  if (rows.length === 0) return [];
+  const service = createSupabaseServiceClient();
+  const { data: costs } = service
+    ? await service.from("products").select("id, wholesale_cost, pricing_rules").in("id", rows.map((r) => r.id))
+    : { data: null };
+  const byId = new Map((costs ?? []).map((c) => [c.id, c]));
+  const withCosts = rows.map((r) => ({
+    ...r,
+    wholesale_cost: byId.get(r.id)?.wholesale_cost ?? null,
+    pricing_rules: byId.get(r.id)?.pricing_rules ?? {},
+  }));
+  return (await withPricing(withCosts)).map((r) => ({ ...r, wholesale_cost: null, pricing_rules: {} }));
 }
 
 export async function getCategories(): Promise<CategoryRow[]> {
@@ -224,9 +243,9 @@ export async function getCategoryBySlug(slug: string): Promise<CategoryRow | nul
 
 export async function getProductById(id: string): Promise<PricedProductRow | null> {
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
+  const { data } = await supabase.from("products").select(PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
-  const [product] = await priced([data]);
+  const [product] = await priced([data as unknown as ProductRow]);
   return product;
 }
 

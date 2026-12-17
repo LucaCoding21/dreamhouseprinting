@@ -108,7 +108,13 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
       )}
 
       {/* Where it is, the status hero, on top. */}
-      <OrderTracker status={order.status} stageDates={stageDates} readyBy={readyBy} />
+      <OrderTracker
+        status={order.status}
+        stageDates={stageDates}
+        readyBy={readyBy}
+        orderNumber={order.order_number}
+        pickup={order.fulfillment_method === "pickup"}
+      />
 
       {/* Review and approve the proof, sits directly below the status module. */}
       {showProofPanel && (

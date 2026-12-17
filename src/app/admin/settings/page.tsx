@@ -1,4 +1,4 @@
-import { requirePermission } from "@/lib/auth";
+import { requirePermission, type StaffPermission } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { mergeCheckoutSettings } from "@/lib/checkoutSettings";
 import { mergePaymentSettings } from "@/lib/paymentSettings";
@@ -17,7 +17,7 @@ interface EmailTemplate {
 export default async function AdminSettingsPage() {
   const service = requireSupabaseServiceClient();
 
-  const [, { data: methods }, { data: staff }, { data: settings }] = await Promise.all([
+  const [me, { data: methods }, { data: staff }, { data: settings }] = await Promise.all([
     requirePermission("settings.manage"),
     service.from("decoration_methods").select("*").order("display_order"),
     service.from("profiles").select("*").in("role", ["staff", "staff_admin"]),
@@ -42,7 +42,7 @@ export default async function AdminSettingsPage() {
     name: p.name,
     email: p.email,
     role: p.role,
-    permissionCount: p.role === "staff_admin" ? "All" : String((p.staff_permissions ?? []).length),
+    permissions: (p.staff_permissions ?? []) as StaffPermission[],
   }));
 
   const settingRows = (settings ?? []) as SettingRow[];
@@ -71,6 +71,7 @@ export default async function AdminSettingsPage() {
     <SettingsClient
       decorationMethods={decorationMethods}
       staff={staffRows}
+      meId={me?.id ?? null}
       emailTemplates={emailTemplates}
       emailPreview={emailPreview}
       checkout={checkout}

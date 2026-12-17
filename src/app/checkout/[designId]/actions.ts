@@ -1,7 +1,8 @@
 "use server";
 
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import { calcTax, isProvinceCode } from "@/lib/pricing/tax";
+import { calcTax } from "@/lib/pricing/tax";
+import { resolveTaxProvince } from "@/lib/orders/pricingMath";
 import { roundCents, formatCAD } from "@/lib/money";
 import { sendOrderStatusEmail, notifyJulian } from "@/lib/notify";
 import { rushFee } from "@/lib/pricing/rush";
@@ -120,6 +121,7 @@ export async function saveContactAction(
 ): Promise<{ ok?: boolean; error?: string }> {
   const auth = await resolveCheckoutAuth(input.designId);
   if (!auth) return { error: "We couldn’t find your design, please start over." };
+  if (input.phone.replace(/\D/g, "").length < 10) return { error: "Enter your phone number with the area code." };
   const service = requireSupabaseServiceClient();
 
   const fullName = `${input.firstName} ${input.lastName}`.replace(/\s+/g, " ").trim();
@@ -198,6 +200,134 @@ export interface PlaceOrderInput {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+type SavedDesign = {
+  product_id: string | null;
+  colour: Json | null;
+  colorways: Json | null;
+  size_quantities: Json | null;
+  price_snapshot: Json | null;
+  decoration_method_id: string | null;
+};
+
+/**
+ * What a saved design costs right now, the way the order is placed: off the
+ * live prices, never the numbers the browser remembered. The cart shows this
+ * too, so what it says is what gets ordered.
+ */
+async function priceSavedDesign(service: ReturnType<typeof requireSupabaseServiceClient>, design: SavedDesign) {
+  const snap = (design.price_snapshot ?? {}) as StoredSnapshot;
+
+  // One line item per garment colourway. Built up front because the combined
+  // quantity across colourways is what the job is priced at.
+  const rawColorways = (design.colorways ?? []) as StoredColorway[];
+  const legacySizes = (design.size_quantities ?? {}) as Record<string, number>;
+  const legacyColour = (design.colour ?? {}) as { name?: string; hex?: string | null };
+  const cwQuantity = (cw: StoredColorway) => {
+    const fromSizes = Object.values(cw.sizeQuantities ?? {}).reduce(
+      (s, n) => s + (Number(n) > 0 ? Number(n) : 0),
+      0
+    );
+    return fromSizes > 0 ? fromSizes : Math.max(0, Number(cw.quantity ?? 0));
+  };
+  const colorways: StoredColorway[] = rawColorways.length
+    ? rawColorways
+    : [
+        {
+          colourName: legacyColour.name,
+          colourHex: legacyColour.hex ?? null,
+          sizeQuantities: legacySizes,
+          quantity: Object.values(legacySizes).reduce((s, n) => s + (Number(n) > 0 ? Number(n) : 0), 0),
+        },
+      ];
+  const colourwayQtys = colorways.map(cwQuantity);
+  const combinedQty = colourwayQtys.reduce((s, n) => s + n, 0);
+
+  // What the product costs, and how this design is decorated.
+  const { data: product } = design.product_id
+    ? await service
+        .from("products")
+        .select(
+          "name, lead_time_days, wholesale_cost, pricing_rules, allowed_decoration_method_ids"
+        )
+        .eq("id", design.product_id)
+        .single()
+    : { data: null };
+
+  const { data: method } = design.decoration_method_id
+    ? await service.from("decoration_methods").select("slug").eq("id", design.decoration_method_id).maybeSingle()
+    : { data: null };
+
+  // The prints the designer priced with: one per decorated ZONE, each with its
+  // OWN colour count, because Julian charges each print separately. A side can
+  // hold several zones (a left chest beside a full front) and each is its own
+  // print. All of it is provisional (the artist confirms the real screen count
+  // at proofing and nothing is charged before the invoice), so we mirror the
+  // designer here.
+  //
+  // Falls back to the whole-job colour count for designs saved before the spec
+  // carried per-spot colours, which reproduces the old whole-job pricing.
+  const inkColours = Math.max(1, Number(snap.inkColours ?? 1) || 1);
+  const spots = (snap.decorationSpots ?? []).filter((s) => s.location || s.view);
+  const prints: QuotePrint[] = spots.length
+    ? spots.map((s) => ({ colours: colourCountFromText(s.colours, inkColours) }))
+    : [{ colours: inkColours }];
+
+  // Price it here, the way the designer does, off the live recipe. Setup and
+  // shipping are inside the per-piece price, so there is no setup line.
+  const pricing = product ? pricingForProduct(product, await getPricingContext()) : null;
+  // Each colour is its own line, priced on its own sizes.
+  const unitPrices = colorways.map((cw) =>
+    pricing
+      ? priceJob(pricing, {
+          qty: Math.max(combinedQty, 1),
+          pieces: piecesFromSizes(cw.colourName, cw.sizeQuantities ?? {}),
+          prints,
+          decoration: decorationForMethodSlug(method?.slug) ?? pricing.decorations[0],
+        }).perUnit
+      : // The product was deleted or lost its price since the design was saved:
+        // honour the estimate the customer was shown.
+        Number(snap.unitPrice ?? 0)
+  );
+  const setup = pricing ? 0 : Number(snap.setupTotal ?? 0);
+
+  // Each colourway's price on its own quantity,
+  // matching the designer's grand subtotal (round per line, then sum).
+  const subtotal = roundCents(
+    colourwayQtys.reduce((s, q, i) => s + roundCents(unitPrices[i] * q), 0)
+  );
+
+  return { snap, colorways, colourwayQtys, combinedQty, product, unitPrices, setup, subtotal };
+}
+
+/** Fresh numbers for the cart's rows. Designs the visitor can't open are left out. */
+export async function cartQuotesAction(
+  designIds: string[],
+): Promise<{ designId: string; quantity: number; total: number; colourSummary: string }[]> {
+  const service = requireSupabaseServiceClient();
+  const out = [];
+  for (const designId of designIds.slice(0, 20)) {
+    if (!(await resolveCheckoutAuth(designId))) continue;
+    const { data: design } = await service
+      .from("designs")
+      .select("product_id, colour, colorways, size_quantities, price_snapshot, decoration_method_id")
+      .eq("id", designId)
+      .maybeSingle();
+    if (!design) continue;
+    const p = await priceSavedDesign(service, design);
+    const active = p.colorways.filter((_, i) => p.colourwayQtys[i] > 0);
+    out.push({
+      designId,
+      quantity: p.combinedQty,
+      total: roundCents(p.subtotal + p.setup),
+      colourSummary:
+        active.length > 1
+          ? `${active.length} colours · ${p.combinedQty} pcs`
+          : `${active[0]?.colourName ?? ""} · ${p.combinedQty} pcs`,
+    });
+  }
+  return out;
+}
 
 /**
  * The end of the checkout funnel: turns the saved design + the profile's
@@ -278,32 +408,8 @@ export async function placeOrderAction(
   // spec ONLY. The money actually charged (approve-and-pay bills pricing.total)
   // is rebuilt here from the product's authoritative pricing rules, so a
   // tampered save cannot place a real job at a fake price.
-  const snap = (design.price_snapshot ?? {}) as StoredSnapshot;
-
-  // One line item per garment colourway. Built up front because the combined
-  // quantity across colourways is what the job is priced at.
-  const rawColorways = (design.colorways ?? []) as StoredColorway[];
-  const legacySizes = (design.size_quantities ?? {}) as Record<string, number>;
-  const legacyColour = (design.colour ?? {}) as { name?: string; hex?: string | null };
-  const cwQuantity = (cw: StoredColorway) => {
-    const fromSizes = Object.values(cw.sizeQuantities ?? {}).reduce(
-      (s, n) => s + (Number(n) > 0 ? Number(n) : 0),
-      0
-    );
-    return fromSizes > 0 ? fromSizes : Math.max(0, Number(cw.quantity ?? 0));
-  };
-  const colorways: StoredColorway[] = rawColorways.length
-    ? rawColorways
-    : [
-        {
-          colourName: legacyColour.name,
-          colourHex: legacyColour.hex ?? null,
-          sizeQuantities: legacySizes,
-          quantity: Object.values(legacySizes).reduce((s, n) => s + (Number(n) > 0 ? Number(n) : 0), 0),
-        },
-      ];
-  const colourwayQtys = colorways.map(cwQuantity);
-  const combinedQty = colourwayQtys.reduce((s, n) => s + n, 0);
+  const { snap, colorways, colourwayQtys, combinedQty, product, unitPrices, setup, subtotal } =
+    await priceSavedDesign(service, design);
 
   // Self-serve minimum, enforced here and not only in the UI: the cart and the
   // designer both block early, but a stale cart item or a hand-crafted request
@@ -311,60 +417,6 @@ export async function placeOrderAction(
   // Admin-created orders never pass through this action.
   const minQty = await getMinimumOrderQty();
   if (isUnderMinimum(combinedQty, minQty)) return { error: minimumOrderMessage(combinedQty, minQty) };
-
-  // What the product costs, and how this design is decorated.
-  const { data: product } = design.product_id
-    ? await service
-        .from("products")
-        .select(
-          "name, lead_time_days, wholesale_cost, pricing_rules, allowed_decoration_method_ids"
-        )
-        .eq("id", design.product_id)
-        .single()
-    : { data: null };
-
-  const { data: method } = design.decoration_method_id
-    ? await service.from("decoration_methods").select("slug").eq("id", design.decoration_method_id).maybeSingle()
-    : { data: null };
-
-  // The prints the designer priced with: one per decorated ZONE, each with its
-  // OWN colour count, because Julian charges each print separately. A side can
-  // hold several zones (a left chest beside a full front) and each is its own
-  // print. All of it is provisional (the artist confirms the real screen count
-  // at proofing and nothing is charged before the invoice), so we mirror the
-  // designer here.
-  //
-  // Falls back to the whole-job colour count for designs saved before the spec
-  // carried per-spot colours, which reproduces the old whole-job pricing.
-  const inkColours = Math.max(1, Number(snap.inkColours ?? 1) || 1);
-  const spots = (snap.decorationSpots ?? []).filter((s) => s.location || s.view);
-  const prints: QuotePrint[] = spots.length
-    ? spots.map((s) => ({ colours: colourCountFromText(s.colours, inkColours) }))
-    : [{ colours: inkColours }];
-
-  // Price it here, the way the designer does, off the live recipe. Setup and
-  // shipping are inside the per-piece price, so there is no setup line.
-  const pricing = product ? pricingForProduct(product, await getPricingContext()) : null;
-  // Each colour is its own line, priced on its own sizes.
-  const unitPrices = colorways.map((cw) =>
-    pricing
-      ? priceJob(pricing, {
-          qty: Math.max(combinedQty, 1),
-          pieces: piecesFromSizes(cw.colourName, cw.sizeQuantities ?? {}),
-          prints,
-          decoration: decorationForMethodSlug(method?.slug) ?? pricing.decorations[0],
-        }).perUnit
-      : // The product was deleted or lost its price since the design was saved:
-        // honour the estimate the customer was shown.
-        Number(snap.unitPrice ?? 0)
-  );
-  const setup = pricing ? 0 : Number(snap.setupTotal ?? 0);
-
-  // Each colourway's price on its own quantity,
-  // matching the designer's grand subtotal (round per line, then sum).
-  const subtotal = roundCents(
-    colourwayQtys.reduce((s, q, i) => s + roundCents(unitPrices[i] * q), 0)
-  );
 
   // Flag when the trustworthy server number departs from the client estimate by
   // more than a rounding cent so admin can see the estimate was superseded.
@@ -399,7 +451,8 @@ export async function placeOrderAction(
     : fromInput
       ? 0
       : rushFee(subtotal, setup, snapRush === true);
-  const province = isProvinceCode(address.prov) ? address.prov : null;
+  // Picked up at the shop, so it is sold in BC whatever the customer's address.
+  const province = resolveTaxProvince({ prov: address.prov, fulfillmentMethod: input.fulfillment }).code;
   const tax = calcTax(subtotal + setup + rush, province).total;
   const shipping = 0;
   const total = roundCents(subtotal + setup + rush + shipping + tax);
@@ -461,7 +514,12 @@ export async function placeOrderAction(
       due_date: dueDate,
       fulfillment_method: input.fulfillment,
       shipping_method: rushRequested ? "rush" : "standard",
-      shipping_address: input.fulfillment === "ship" ? asJson(address) : null,
+      // Pickup keeps who to call, not an address, so it can't be read as a shipment.
+      shipping_address: asJson(
+        input.fulfillment === "ship"
+          ? address
+          : { name: address.name, phone: address.phone, company: address.company ?? null }
+      ),
       customer_notes: asJson(notes),
     })
     .select("id, order_number, public_token")

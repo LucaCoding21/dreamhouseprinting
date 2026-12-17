@@ -519,6 +519,30 @@ export function DesignerClient(props: Props) {
     [allSpots, spotArt],
   );
 
+  // Art that isn't saved yet is lost on a refresh or a link away, so ask first.
+  // Saving sets busy until the page has moved on, which lets that through.
+  const unsavedArt = decoratedSpots.length > 0 && busy === null;
+  useEffect(() => {
+    if (!unsavedArt) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    const onLink = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const to = new URL(a.href, location.href);
+      if (to.origin !== location.origin || to.pathname === location.pathname) return;
+      if (!window.confirm("Leave this page? You might lose your design.")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", onUnload);
+    document.addEventListener("click", onLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      document.removeEventListener("click", onLink, true);
+    };
+  }, [unsavedArt]);
+
   // Pricing colour count, derived from the artwork (was a hardcoded 1). Exact
   // vector counts are used as-is; raster estimates and "full colour" are
   // provisional, the artist confirms the count (and price) at proofing, and

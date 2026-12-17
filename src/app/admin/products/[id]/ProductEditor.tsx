@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AdminHeader } from "@/components/admin/AdminHeader";
@@ -29,7 +29,7 @@ import type { ProductRow, CategoryRow, DecorationMethodRow, PrintAreaRow, Produc
 import { updateProductAction, syncProductAction, setProductFlagsAction, deleteProductAction, productUsageAction } from "../actions";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { ProductPriceCard, ownPricingOf, priceProblem, toPriceDraft } from "./ProductPriceCard";
-import { PrintAreaEditor } from "./PrintAreaEditor";
+import { PrintAreaEditor, type PrintAreasHandle } from "./PrintAreaEditor";
 import { AddCategoryDialog } from "../CategoriesPanel";
 import { swatchStyle } from "@/lib/swatch";
 
@@ -92,6 +92,7 @@ export function ProductEditor({
   // Customer prices follow the ticked methods and the price card live, before
   // anything is saved.
   const [price, setPrice] = useState(() => toPriceDraft(product, recipe));
+  const areasRef = useRef<PrintAreasHandle | null>(null);
   const own = ownPricingOf(price, recipe);
   const ticked = methods
     .filter((m) => m.is_active && allowed.has(m.id))
@@ -181,6 +182,8 @@ export function ProductEditor({
       return;
     }
     startSave(async () => {
+      // One Save for the whole page, print areas included.
+      const areasError = areasRef.current?.dirty() ? await areasRef.current.save() : null;
       const res = await updateProductAction(product.id, {
         name,
         description,
@@ -194,7 +197,8 @@ export function ProductEditor({
         thumbnailView: thumbView,
         ownPricing: own,
       });
-      if (res.error) toast({ title: "Save failed", description: res.error, variant: "error" });
+      const error = res.error ?? areasError;
+      if (error) toast({ title: "Save failed", description: error, variant: "error" });
       else {
         toast({ title: "Saved", variant: "success" });
         router.refresh();
@@ -585,7 +589,7 @@ export function ProductEditor({
           </Card>
 
           <div id="pe-print-areas" className={cn("scroll-mt-24 rounded-xl transition-shadow", stepRing("pe-print-areas"))}>
-            <PrintAreaEditor productId={product.id} initialAreas={printAreas} colours={colours} />
+            <PrintAreaEditor productId={product.id} initialAreas={printAreas} colours={colours} handle={areasRef} />
           </div>
         </div>
 

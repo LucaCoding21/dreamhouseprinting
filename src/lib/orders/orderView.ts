@@ -270,6 +270,7 @@ export function serializeOrderView(input: OrderViewInput): OrderViewSerialized {
     order: {
       id: order.id,
       order_number: order.order_number,
+      fulfillment_method: order.fulfillment_method,
       status: order.status as OrderStatus,
       due_date: order.due_date,
       pricing: {

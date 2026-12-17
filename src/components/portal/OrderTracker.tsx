@@ -86,6 +86,12 @@ const STAGE_COPY: Record<string, string> = {
   complete: "Delivered. Enjoy your new gear!",
 };
 
+/** The same two stages for an order collected at the shop. */
+const PICKUP_COPY: Record<string, string> = {
+  fulfilment: "It's ready. Come pick it up at the shop.",
+  complete: "Picked up. Enjoy your new gear!",
+};
+
 /** Phone card sub-line, without the stage name (the headline already says it). */
 const STAGE_COPY_SHORT: Record<string, string> = {
   received: "We've got it and we're on it.",
@@ -110,8 +116,13 @@ export function OrderTracker({
   status,
   stageDates,
   readyBy,
+  orderNumber,
+  pickup = false,
 }: {
   status: OrderStatus;
+  orderNumber?: string | null;
+  /** Collected at the shop rather than shipped. */
+  pickup?: boolean;
   /** ISO date the order entered each tracker stage; null where unknown. */
   stageDates?: (string | null)[];
   /** When the order will be ready (lib/orders/turnaround.ts); null hides it. */
@@ -132,9 +143,13 @@ export function OrderTracker({
     );
   }
 
-  const last = TRACKER_STAGES.length - 1;
+  const stages = TRACKER_STAGES.map((s) =>
+    s.key === "fulfilment" ? { ...s, label: pickup ? "Ready for pickup" : "Shipped" } : s,
+  );
+  const copy = (key: string, fallback: Record<string, string>) => (pickup && PICKUP_COPY[key]) || fallback[key];
+  const last = stages.length - 1;
   const clamped = Math.max(0, Math.min(statusStageIndex(status), last));
-  const current = TRACKER_STAGES[clamped];
+  const current = stages[clamped];
   const dog = STAGE_DOGS[clamped];
   // Map the artwork's measured bounds onto a tight box: scale the frame so the
   // drawing lands at `width`, then offset it so the drawing sits centred.
@@ -160,10 +175,10 @@ export function OrderTracker({
   const finished = clamped >= last;
   const currentDate = stageDates?.[clamped] ?? null;
   // "Complete" is the rail label; as a headline the customer reads "Delivered".
-  const headline = finished ? "Delivered" : current.label;
+  const headline = finished ? (pickup ? "Picked up" : "Delivered") : current.label;
   // The stage name is the headline; the date sits above it as a timestamp and
   // the sub-line says what the stage means, so nothing is repeated.
-  const subline = STAGE_COPY_SHORT[current.key] ?? "We'll keep you posted every step of the way.";
+  const subline = copy(current.key, STAGE_COPY_SHORT) ?? "We'll keep you posted every step of the way.";
 
   return (
     <>
@@ -172,7 +187,10 @@ export function OrderTracker({
           "View status history" (a plain <details>, no JS). ---- */}
       <div className="rounded-2xl border border-dream-line bg-dream-lavender-mist shadow-[0_1px_2px_0_rgba(27,20,88,0.08),0_2px_6px_-2px_rgba(27,20,88,0.10)] sm:hidden">
         <div className="p-4 pb-4">
-          <p className="text-sm font-semibold text-dream-muted">Order status</p>
+          <p className="flex items-center justify-between gap-3 text-sm font-semibold text-dream-muted">
+            Order status
+            {orderNumber && <OrderNumber value={orderNumber} />}
+          </p>
           <div className="mt-2 flex items-center gap-3">
             <div className="min-w-0 flex-1">
               {/* Only the finished state gets a marker (the green check). The
@@ -227,7 +245,7 @@ export function OrderTracker({
           </summary>
           <div className="px-4 pb-4">
             <ol>
-              {TRACKER_STAGES.map((s, i) => {
+              {stages.map((s, i) => {
                 const done = i < clamped;
                 const isCurrent = i === clamped;
                 const reached = i <= clamped;
@@ -276,11 +294,14 @@ export function OrderTracker({
       <div className="hidden rounded-3xl border-2 border-dream-ink/10 bg-white shadow-[5px_5px_0_0_rgba(118,100,255,0.10)] sm:block">
       <div className="p-5 sm:p-8">
         {/* Title with a sketchy underline + a little twinkle */}
+        <div className="flex items-start justify-between gap-4">
         <div className="relative inline-block">
           <h2 className="font-display text-base font-extrabold text-dream-ink sm:text-[26px]">Order status</h2>
           <svg viewBox="0 0 220 10" preserveAspectRatio="none" className="absolute -bottom-1.5 left-0 h-2 w-[85%] text-dream-purple/60" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
             <path d="M2 6C40 2 120 2 218 5" />
           </svg>
+        </div>
+        {orderNumber && <OrderNumber value={orderNumber} />}
         </div>
 
         {/* Current stage on the left, doodle dog on an organic blob on the right */}
@@ -290,7 +311,7 @@ export function OrderTracker({
               {current.label}
             </div>
             <p className="mt-1.5 text-sm leading-relaxed text-dream-muted lg:whitespace-nowrap">
-              {STAGE_COPY[current.key] ?? "We'll keep you posted every step of the way."}
+              {copy(current.key, STAGE_COPY) ?? "We'll keep you posted every step of the way."}
             </p>
           </div>
 
@@ -323,7 +344,7 @@ export function OrderTracker({
             is a purple target that twinkles, upcoming stages are hollow with a
             dotted track. */}
         <ol className="mt-8 hidden w-full items-start sm:flex">
-          {TRACKER_STAGES.map((s, i) => {
+          {stages.map((s, i) => {
             const done = i < clamped;
             const isCurrent = i === clamped;
             const reached = i <= clamped;
@@ -378,5 +399,14 @@ export function OrderTracker({
       </div>
       </div>
     </>
+  );
+}
+
+/** "Order #2001", the number customers quote when they get in touch. */
+function OrderNumber({ value }: { value: string }) {
+  return (
+    <span className="shrink-0 rounded-full bg-dream-lavender-soft px-3 py-1 font-display text-sm font-bold tabular-nums text-dream-purple-dark sm:text-base">
+      Order #{value}
+    </span>
   );
 }

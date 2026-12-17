@@ -35,6 +35,8 @@ interface CartValue {
   addItem: (item: CartItem) => void;
   removeItem: (designId: string) => void;
   clearCart: () => void;
+  /** Swap in fresh numbers for rows still in the cart. */
+  refreshItems: (fresh: Pick<CartItem, "designId" | "quantity" | "total" | "colourSummary">[]) => void;
 }
 
 const CartContext = createContext<CartValue | null>(null);
@@ -92,9 +94,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => persist([]), [persist]);
 
+  const refreshItems = useCallback<CartValue["refreshItems"]>(
+    (fresh) => {
+      const byId = new Map(fresh.map((f) => [f.designId, f]));
+      persist(readStorage().map((i) => ({ ...i, ...(byId.get(i.designId) ?? {}) })));
+    },
+    [persist],
+  );
+
   const value = useMemo<CartValue>(
-    () => ({ items, count: items.length, ready, addItem, removeItem, clearCart }),
-    [items, ready, addItem, removeItem, clearCart],
+    () => ({ items, count: items.length, ready, addItem, removeItem, clearCart, refreshItems }),
+    [items, ready, addItem, removeItem, clearCart, refreshItems],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

@@ -424,7 +424,8 @@ function validatePayload(raw: unknown): QuoteFormData | null {
     prints: printsIn(o),
     printMethod: (str(o.printMethod) || "not-sure") as QuoteFormData["printMethod"],
     designDescription: str(o.designDescription).trim(),
-    neededBy: str(o.neededBy),
+    // A date already gone is a slip of the picker, not a deadline.
+    neededBy: str(o.neededBy) >= new Date(Date.now() - 864e5).toISOString().slice(0, 10) ? str(o.neededBy) : "",
     notes: str(o.notes).trim(),
     priceMatchLink: str(o.priceMatchLink).trim(),
     heardAbout: str(o.heardAbout).trim(),

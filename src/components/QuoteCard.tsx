@@ -88,6 +88,11 @@ const PRODUCT_PARAM: Record<string, CalcProduct> = {
   tote: "tote-bags",
 };
 
+/** Today as YYYY-MM-DD on the customer's own calendar, for date checks. */
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB per file
 const ALLOWED_ARTWORK = [
   "image/png",
@@ -220,6 +225,8 @@ export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
   const [priceMatchFiles, setPriceMatchFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  /** Files that weren't added, and why. Cleared on the next pick. */
+  const [fileNote, setFileNote] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [touchedNext, setTouchedNext] = useState(false);
 
@@ -429,6 +436,7 @@ export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
       if (!data.email.trim()) errs.email = "Email is required so Julian can reply.";
       else if (!isValidEmail(data.email)) errs.email = "That email doesn't look right.";
       if (!data.phone.trim()) errs.phone = "Phone is required.";
+      if (data.neededBy && data.neededBy < localToday()) errs.neededBy = "Pick today or a later date.";
     }
     return errs;
   }, [step, data, prints, minQty]);
@@ -458,15 +466,23 @@ export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
     allowed?: string[],
   ) => {
     const picked = Array.from(e.target.files ?? []);
+    const skipped: string[] = [];
     const filtered = picked.filter((f) => {
-      if (f.size > MAX_FILE_SIZE) return false;
+      if (f.size > MAX_FILE_SIZE) {
+        skipped.push(`${f.name} is over 25MB.`);
+        return false;
+      }
       if (allowed && allowed.length > 0) {
         const ext = f.name.toLowerCase().split(".").pop() ?? "";
         const byExt = ["png", "jpg", "jpeg", "pdf", "ai", "eps"].includes(ext);
-        return allowed.includes(f.type) || byExt;
+        if (!allowed.includes(f.type) && !byExt) {
+          skipped.push(`${f.name} isn't a PNG, JPG, PDF, AI or EPS.`);
+          return false;
+        }
       }
       return true;
     });
+    setFileNote(skipped.length ? skipped.join(" ") : null);
     setFiles((prev) => [...prev, ...filtered]);
     e.target.value = "";
   };
@@ -655,11 +671,17 @@ export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
                       onRemove={(i) => removeFile(i, setPriceMatchFiles)}
                       inputRef={priceMatchInputRef}
                       onChange={(e) => handleFilePick(e, setPriceMatchFiles)}
+                      errors={touchedNext ? stepErrors : {}}
                     />
                   </div>
                 )}
               </div>
 
+              {fileNote && (
+                <div className="mt-4 rounded-xl border border-red-400/60 bg-red-100/70 px-4 py-3 text-sm text-red-900">
+                  {fileNote}
+                </div>
+              )}
               {submitError && (
                 <div className="mt-4 rounded-xl border border-red-400/60 bg-red-100/70 px-4 py-3 text-sm text-red-900">
                   {submitError}
@@ -1695,6 +1717,7 @@ function StepTimeline({
   onRemove,
   inputRef,
   onChange,
+  errors,
 }: {
   data: QuoteFormData;
   update: <K extends keyof QuoteFormData>(k: K, v: QuoteFormData[K]) => void;
@@ -1703,6 +1726,7 @@ function StepTimeline({
   onRemove: (i: number) => void;
   inputRef: React.MutableRefObject<HTMLInputElement | null>;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  errors: Record<string, string>;
 }) {
   const [priceMatchMode, setPriceMatchMode] = useState<"link" | "file">(
     data.priceMatchLink ? "link" : files.length > 0 ? "file" : "link",
@@ -1710,10 +1734,11 @@ function StepTimeline({
 
   return (
     <div className="space-y-5">
-      <Field label="When do you need this by?" htmlFor="needed">
+      <Field label="When do you need this by?" htmlFor="needed" error={errors.neededBy}>
         <input
           id="needed"
           type="date"
+          min={localToday()}
           value={data.neededBy}
           onChange={(e) => update("neededBy", e.target.value)}
           className={inputCls}

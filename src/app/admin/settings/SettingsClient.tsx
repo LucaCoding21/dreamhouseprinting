@@ -11,7 +11,6 @@ import { Field } from "@/components/ui/Field";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
-import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/Table";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/cn";
@@ -27,14 +26,8 @@ import {
   updateBusinessSettingsAction,
 } from "./actions";
 import { EmailTemplatesTab, type EmailPreviewContext } from "./EmailTemplatesTab";
+import { StaffTab, type StaffRow } from "./StaffTab";
 
-interface StaffRow {
-  id: string;
-  name: string | null;
-  email: string | null;
-  role: string;
-  permissionCount: string;
-}
 
 interface EmailTemplate {
   subject: string;
@@ -44,6 +37,7 @@ interface EmailTemplate {
 interface SettingsClientProps {
   decorationMethods: DecorationMethodRow[];
   staff: StaffRow[];
+  meId: string | null;
   emailTemplates: Record<string, EmailTemplate>;
   emailPreview: EmailPreviewContext;
   checkout: CheckoutSettings;
@@ -54,6 +48,7 @@ interface SettingsClientProps {
 export function SettingsClient({
   decorationMethods,
   staff,
+  meId,
   emailTemplates,
   emailPreview,
   checkout,
@@ -88,7 +83,7 @@ export function SettingsClient({
           </TabsContent>
 
           <TabsContent value="staff" className="mt-4">
-            <StaffTab staff={staff} />
+            <StaffTab staff={staff} meId={meId} />
           </TabsContent>
 
           <TabsContent value="email" className="mt-4">
@@ -496,45 +491,3 @@ function PaymentsTab({ settings }: { settings: PaymentSettings }) {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Staff                                                              */
-/* ------------------------------------------------------------------ */
-
-function StaffTab({ staff }: { staff: StaffRow[] }) {
-  if (staff.length === 0) {
-    return <EmptyState title="No staff accounts" description="Staff accounts appear here once added." />;
-  }
-  return (
-    <div className="rounded-xl border border-dream-line bg-dream-surface">
-      <Table>
-        <THead>
-          <TR>
-            <TH>Name</TH>
-            <TH>Email</TH>
-            <TH>Role</TH>
-            <TH>Permissions</TH>
-          </TR>
-        </THead>
-        <TBody>
-          {staff.map((s) => (
-            <TR key={s.id}>
-              <TD>
-                <span className="font-medium text-dream-ink">{s.name ?? "-"}</span>
-              </TD>
-              <TD className="text-dream-muted">
-                {/* Capped so a long address cannot widen the staff table. */}
-                <span className="block max-w-[16rem] truncate">{s.email ?? "-"}</span>
-              </TD>
-              <TD>
-                <Badge variant={s.role === "staff_admin" ? "purple" : "info"}>
-                  {s.role.replace(/_/g, " ")}
-                </Badge>
-              </TD>
-              <TD className="text-dream-muted">{s.permissionCount}</TD>
-            </TR>
-          ))}
-        </TBody>
-      </Table>
-    </div>
-  );
-}

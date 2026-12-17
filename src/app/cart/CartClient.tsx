@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/lib/cart/CartContext";
+import { cartQuotesAction } from "@/app/checkout/[designId]/actions";
 import { formatCAD } from "@/lib/money";
 import { PROVINCES, calcTax, isProvinceCode, provinceName } from "@/lib/pricing/tax";
 import { Field } from "@/components/ui/Field";
@@ -52,7 +53,21 @@ export function CartClient({
   standardDays: number;
 }) {
   const router = useRouter();
-  const { items, count, ready, removeItem, clearCart } = useCart();
+  const { items, count, ready, removeItem, clearCart, refreshItems } = useCart();
+  // The cart remembers numbers from when each design was added; the design may
+  // have been edited since (from the emailed link, or another tab) and prices
+  // move. Re-read them so the cart shows what will actually be ordered.
+  const ids = items.map((i) => i.designId).join(",");
+  useEffect(() => {
+    if (!ready || !ids) return;
+    let live = true;
+    cartQuotesAction(ids.split(",")).then((fresh) => live && fresh.length && refreshItems(fresh)).catch(() => {});
+    return () => {
+      live = false;
+    };
+    // Only when the set of designs changes, not on every refresh it causes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, ids]);
   const [contact, setContact] = useState<CartPrefill>(prefill);
   const [fulfillment, setFulfillment] = useState<"ship" | "pickup">("ship");
   const [busy, setBusy] = useState(false);
@@ -83,7 +98,9 @@ export function CartClient({
   // between subtotal and the out-the-door number is rush and sales tax. Compute
   // tax live from the province the customer types into their address, so the
   // "Estimated total" is what they'll actually be charged.
-  const province = isProvinceCode(contact.province) ? contact.province : null;
+  // Pickup is sold at the shop, so it is always BC tax.
+  const province =
+    fulfillment === "pickup" ? "BC" : isProvinceCode(contact.province) ? contact.province : null;
   const tax = calcTax(subtotal + rushAmount, province);
   const grandTotal = subtotal + rushAmount + tax.total;
   const set = (k: keyof CartPrefill, v: string) => setContact((c) => ({ ...c, [k]: v }));
@@ -107,6 +124,10 @@ export function CartClient({
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact.email.trim())) {
       setError("Enter a valid email.");
+      return;
+    }
+    if (contact.phone.replace(/\D/g, "").length < 10) {
+      setError("Enter your phone number with the area code.");
       return;
     }
     setBusy(true);

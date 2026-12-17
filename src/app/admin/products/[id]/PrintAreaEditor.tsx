@@ -1,13 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
-import { useToast } from "@/components/ui/use-toast";
 import type { PrintAreaRow, ProductColourJson } from "@/lib/db/rows";
 import { effectivePrintBox, formatInches, parseSizeLimits } from "@/lib/design/printArea";
 import { ssLargeImage } from "@/lib/ss/images";
@@ -42,18 +40,24 @@ function imageForView(colours: Colour[], view: View): string | null {
   return colours.find((c) => c.images?.front)?.images.front ?? null;
 }
 
+/** Lets the product page's one Save button save the print areas too. */
+export interface PrintAreasHandle {
+  dirty: () => boolean;
+  /** Null when saved, else what went wrong. */
+  save: () => Promise<string | null>;
+}
+
 export function PrintAreaEditor({
   productId,
   initialAreas,
   colours,
+  handle,
 }: {
   productId: string;
   initialAreas: PrintAreaRow[];
   colours: Colour[];
+  handle: React.RefObject<PrintAreasHandle | null>;
 }) {
-  const router = useRouter();
-  const { toast } = useToast();
-  const [saving, startSave] = useTransition();
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     idx: number;
@@ -86,6 +90,7 @@ export function PrintAreaEditor({
       };
     })
   );
+  const savedAreas = useRef(JSON.stringify(areas));
   const [selected, setSelected] = useState<number | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   // Aspect ratio of the loaded garment image. The frame matches it so the
@@ -257,8 +262,7 @@ export function PrintAreaEditor({
     setSelected(null);
   }
 
-  function save() {
-    startSave(async () => {
+  async function save(): Promise<string | null> {
       // Snap every area whose photo aspect is known, so what lands in the DB
       // is always the box that was on screen (views never opened keep their
       // stored box untouched rather than being reconciled at a guessed aspect).
@@ -277,13 +281,12 @@ export function PrintAreaEditor({
         })),
       }));
       const res = await savePrintAreasAction(productId, payload);
-      if (res.error) toast({ title: "Save failed", description: res.error, variant: "error" });
-      else {
-        toast({ title: "Print areas saved", variant: "success" });
-        router.refresh();
-      }
-    });
+      if (res.error) return res.error;
+      savedAreas.current = JSON.stringify(areas);
+      return null;
   }
+
+  useImperativeHandle(handle, () => ({ dirty: () => JSON.stringify(areas) !== savedAreas.current, save }));
 
   return (
     <>
@@ -303,9 +306,6 @@ export function PrintAreaEditor({
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" onClick={addArea}>
             + Add area
-          </Button>
-          <Button variant="primary" size="sm" onClick={save} loading={saving}>
-            Save areas
           </Button>
         </div>
       </CardHeader>
