@@ -18,7 +18,7 @@ export default async function AdminPricingPage() {
       .in("key", ["addons", TURNAROUND_SETTINGS_KEY, PRICING_RECIPE_SETTINGS_KEY]),
     service
       .from("products")
-      .select("id, name, wholesale_cost")
+      .select("id, name, wholesale_cost, pricing_rules")
       .gt("wholesale_cost", 0)
       // Live ones first, they're what Julian wants to check.
       .order("is_active", { ascending: false })
@@ -31,7 +31,7 @@ export default async function AdminPricingPage() {
   return (
     <PricingClient
       recipe={mergePricingRecipe(value(PRICING_RECIPE_SETTINGS_KEY))}
-      products={(products ?? []).map((p) => ({ id: p.id, name: p.name, blankCost: p.wholesale_cost ?? 0 }))}
+      products={products ?? []}
       turnaround={mergeTurnaroundSettings(value(TURNAROUND_SETTINGS_KEY))}
       addons={mergeAddonSettings(value("addons"))}
     />

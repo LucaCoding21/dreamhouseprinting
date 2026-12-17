@@ -9,6 +9,7 @@ import {
   decorationForMethodSlug,
   mergePricingRecipe,
   productPricing,
+  type PriceSource,
   type PricingRecipe,
   type ProductPricing,
 } from "@/lib/pricing/recipe";
@@ -56,8 +57,7 @@ const readPricingContext = unstable_cache(
 export const getPricingContext = cache(readPricingContext);
 
 /** The columns a product needs to be priced. */
-export interface PriceableProduct {
-  wholesale_cost: number | null;
+export interface PriceableProduct extends PriceSource {
   allowed_decoration_method_ids: string[] | null;
 }
 
@@ -67,7 +67,7 @@ export function pricingForProduct(product: PriceableProduct, ctx: PricingContext
   const allowed = ids.length
     ? ids.map((id) => ctx.decorationByMethodId[id]).filter((d): d is QuoteDecoration => !!d)
     : Object.values(ctx.decorationByMethodId);
-  return productPricing(product.wholesale_cost, ctx.recipe, allowed);
+  return productPricing(product, ctx.recipe, allowed);
 }
 
 /**
@@ -81,13 +81,13 @@ export const getQuickQuotePricing = unstable_cache(
     const service = createSupabaseServiceClient();
     const [ctx, blanks] = await Promise.all([
       readPricingContext(),
-      service ? service.from("products").select("ss_style_name, wholesale_cost").in("ss_style_name", styles) : null,
+      service ? service.from("products").select("ss_style_name, wholesale_cost, pricing_rules").in("ss_style_name", styles) : null,
     ]);
-    const costByStyle = new Map((blanks?.data ?? []).map((p) => [p.ss_style_name, p.wholesale_cost]));
+    const byStyle = new Map((blanks?.data ?? []).filter((p) => p.wholesale_cost).map((p) => [p.ss_style_name, p]));
     return Object.fromEntries(
       Object.entries(QUICK_QUOTE_BLANKS).map(([key, b]) => [
         key,
-        productPricing(costByStyle.get(b.style) || b.blankCost, ctx.recipe, b.decorations),
+        productPricing(byStyle.get(b.style) ?? { wholesale_cost: b.blankCost, pricing_rules: null }, ctx.recipe, b.decorations),
       ]),
     ) as QuickQuotePricing;
   },

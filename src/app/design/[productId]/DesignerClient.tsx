@@ -37,7 +37,7 @@ import { hasMinimum, isUnderMinimum, minimumOrderMessage, piecesShortOfMinimum, 
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
 import { formatCAD, roundCents } from "@/lib/money";
 import { nextPriceBreak, quoteJob } from "@/lib/pricing/quote";
-import { decorationForMethodSlug, type ProductPricing } from "@/lib/pricing/recipe";
+import { decorationForMethodSlug, piecesFromSizes, sizeExtra, type ProductPricing } from "@/lib/pricing/recipe";
 import { addBusinessDaysIso, fmtReadyDay, readyWindow, shopToday } from "@/lib/orders/turnaround";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { swatchStyle, isNearWhite } from "@/lib/swatch";
@@ -568,32 +568,43 @@ export function DesignerClient(props: Props) {
   // Under the minimum, quote the smallest order they could place. One piece
   // carries the whole setup, which is a scary number nobody can order at.
   const pricedQty = Math.max(quantity, qtyFloor(minQty));
+  // Bigger sizes and some colours cost more, so every colour is priced on its
+  // own sizes and the headline is the average over all of them.
+  const pieces = useMemo(
+    () => colourwayList.map((cw) => piecesFromSizes(cw.colourName, cw.sizeQty)),
+    [colourwayList]
+  );
   const jobPrice = useMemo(
     () =>
       props.pricing
-        ? quoteJob(props.pricing, { qty: pricedQty, prints, decoration: jobDecoration })
+        ? quoteJob(props.pricing, { qty: pricedQty, pieces: pieces.flat(), prints, decoration: jobDecoration })
         : { perUnit: 0, anchorPerUnit: 0, discountPct: 0 },
-    [props.pricing, pricedQty, prints, jobDecoration]
+    [props.pricing, pricedQty, pieces, prints, jobDecoration]
   );
 
   const pricedColorways = useMemo(
     () =>
-      colourwayList.map((cw, i) => ({
-        colourName: cw.colourName,
-        hex: props.colours.find((c) => c.name === cw.colourName)?.hex ?? null,
-        sizeQty: cw.sizeQty,
-        quantity: colourwayQty[i],
-        unitPrice: jobPrice.perUnit,
-        lineTotal: roundCents(jobPrice.perUnit * colourwayQty[i]),
-      })),
-    [colourwayList, colourwayQty, jobPrice.perUnit, props.colours]
+      colourwayList.map((cw, i) => {
+        const unitPrice = props.pricing
+          ? quoteJob(props.pricing, { qty: pricedQty, pieces: pieces[i], prints, decoration: jobDecoration }).perUnit
+          : 0;
+        return {
+          colourName: cw.colourName,
+          hex: props.colours.find((c) => c.name === cw.colourName)?.hex ?? null,
+          sizeQty: cw.sizeQty,
+          quantity: colourwayQty[i],
+          unitPrice,
+          lineTotal: roundCents(unitPrice * colourwayQty[i]),
+        };
+      }),
+    [colourwayList, colourwayQty, pieces, pricedQty, prints, jobDecoration, props.pricing, props.colours]
   );
 
   const grandSubtotal = roundCents(pricedColorways.reduce((s, c) => s + c.lineTotal, 0));
   // No rush line here: rush is requested at checkout (it applies to the whole
   // order, not one design). Setup is already inside the per-piece price.
   const breakdown = {
-    unitPrice: jobPrice.perUnit,
+    unitPrice: quantity > 0 ? roundCents(grandSubtotal / quantity) : jobPrice.perUnit,
     subtotal: grandSubtotal,
     setupTotal: 0,
     rush: 0,
@@ -606,9 +617,9 @@ export function DesignerClient(props: Props) {
   // Next quantity break within reach, powers the "add N more to save X%" nudge.
   const nextTier = useMemo(() => {
     if (!props.pricing) return null;
-    const next = nextPriceBreak(props.pricing, { qty: quantity, prints, decoration: jobDecoration });
+    const next = nextPriceBreak(props.pricing, { qty: quantity, pieces: pieces.flat(), prints, decoration: jobDecoration });
     return next ? { add: next.add, pct: next.savePct } : null;
-  }, [props.pricing, quantity, prints, jobDecoration]);
+  }, [props.pricing, quantity, pieces, prints, jobDecoration]);
 
   // Estimated in-hands window for an order placed today (shared with checkout
   // review so both screens project the same date).
@@ -2919,6 +2930,7 @@ export function DesignerClient(props: Props) {
                     colours={props.colours}
                     onColour={recolourOnReview}
                     sizes={props.sizes}
+                    pricing={props.pricing}
                     sizeQty={sizeQty}
                     onSize={(size, val) => setSizeQty((q) => ({ ...q, [size]: val }))}
                   />
@@ -2932,6 +2944,7 @@ export function DesignerClient(props: Props) {
                       onColour={(name) => setColorwayColour(cw.id, name)}
                       onRemove={() => removeColorway(cw.id)}
                       sizes={props.sizes}
+                      pricing={props.pricing}
                       sizeQty={cw.sizeQty}
                       onSize={(size, val) => setColorwaySize(cw.id, size, val)}
                     />
@@ -3341,6 +3354,7 @@ function ColorwayBlock({
   onColour,
   onRemove,
   sizes,
+  pricing,
   sizeQty,
   onSize,
 }: {
@@ -3349,9 +3363,11 @@ function ColorwayBlock({
   onColour?: (name: string) => void;
   onRemove?: () => void;
   sizes: { name: string; inStock: boolean }[];
+  pricing: ProductPricing | null;
   sizeQty: Record<string, number>;
   onSize: (size: string, val: number) => void;
 }) {
+  const hasExtras = sizes.some((s) => sizeExtra(pricing, name, s.name) > 0);
   return (
     <div className="py-2">
       {onColour && (
@@ -3387,6 +3403,7 @@ function ColorwayBlock({
           // card, which reads as a text field with nothing to type. Steppers on
           // each end make it a control you can tap.
           const solo = sizes.length === 1;
+          const extra = sizeExtra(pricing, name, s.name);
           return (
             <label key={s.name} className="flex min-w-[3rem] flex-1 flex-col items-center gap-1.5">
               <span className="font-display text-[14px] font-bold text-dream-ink">{s.name}</span>
@@ -3427,6 +3444,11 @@ function ColorwayBlock({
                   </button>
                 )}
               </div>
+              {hasExtras && (
+                <span className="-mt-0.5 h-4 text-[12px] font-medium tabular-nums text-dream-muted">
+                  {extra > 0 ? `+${formatCAD(extra)}` : ""}
+                </span>
+              )}
             </label>
           );
         })}

@@ -25,7 +25,7 @@ export async function loadAdminCatalog(service: Service): Promise<AdminCatalog> 
   const [{ data: productRows }, { data: methodRows }, pricingCtx] = await Promise.all([
     service
       .from("products")
-      .select("id, name, brand, ss_style_name, is_active, sizes, colours, wholesale_cost, allowed_decoration_method_ids")
+      .select("id, name, brand, ss_style_name, is_active, sizes, colours, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
       .order("is_active", { ascending: false })
       .order("name"),
     service

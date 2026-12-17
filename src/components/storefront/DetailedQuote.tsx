@@ -25,11 +25,14 @@ export function DetailedQuote({
   pricing,
   productId,
   colourName,
+  sizeName,
 }: {
   pricing: ProductPricing;
   productId: string;
   /** Currently selected colour name, carried into the designer link. */
   colourName?: string;
+  /** Currently selected size; big ones cost more. */
+  sizeName?: string;
 }) {
   // The estimate can't go below the order minimum (Admin -> Settings): a
   // price the customer can't actually order at would only be a bait.
@@ -59,8 +62,8 @@ export function DetailedQuote({
   const isPresetQty = PRESETS.includes(qty);
 
   const result = useMemo(
-    () => quoteJob(pricing, { qty, prints, decoration }),
-    [pricing, qty, prints, decoration],
+    () => quoteJob(pricing, { qty, pieces: [{ colour: colourName, size: sizeName, qty }], prints, decoration }),
+    [pricing, qty, colourName, sizeName, prints, decoration],
   );
 
   // Collapsed-header teaser: the simplest job (one 1-colour print) at 50 pieces,
@@ -69,10 +72,11 @@ export function DetailedQuote({
     () =>
       quoteJob(pricing, {
         qty: 50,
+        pieces: [{ colour: colourName, size: sizeName, qty: 50 }],
         prints: [{ colours: 1 }],
         decoration: decorations[0],
       }),
-    [pricing, decorations],
+    [pricing, colourName, sizeName, decorations],
   );
 
   const addPrint = () =>

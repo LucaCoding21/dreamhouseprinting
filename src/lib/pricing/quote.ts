@@ -3,7 +3,7 @@
  * product-page estimate, the designer and the admin line reprice.
  */
 import { FULL_COLOUR_PRICING_COUNT } from "@/lib/design/colourCount";
-import { priceJob, type JobInput, type JobPrice, type ProductPricing, type QuotePrint } from "@/lib/pricing/recipe";
+import { priceJob, type JobInput, type JobPrice, type Pieces, type ProductPricing, type QuotePrint } from "@/lib/pricing/recipe";
 import type { QuoteDecoration } from "@/lib/db/rows";
 
 /** Most prints the product-page estimate lets a customer add. */
@@ -34,9 +34,9 @@ export function quoteJob(pricing: ProductPricing, input: JobInput): QuoteResult 
  * Shop-card price at a quantity: one 1 colour print, on the decoration the
  * product page opens with, so the card and the page agree.
  */
-export function shopUnitPrice(pricing: ProductPricing | null, qty: number): number | null {
+export function shopUnitPrice(pricing: ProductPricing | null, qty: number, colour?: string | null): number | null {
   if (!pricing) return null;
-  return priceJob(pricing, { qty, prints: [{ colours: 1 }], decoration: pricing.decorations[0] }).perUnit;
+  return priceJob(pricing, { qty, pieces: [{ colour, qty: 0 }], prints: [{ colours: 1 }], decoration: pricing.decorations[0] }).perUnit;
 }
 
 /** Sort shop listings by card price; products without a price go last either way. */
@@ -100,9 +100,12 @@ export function printsFromSpots(spots: { type?: string | null; colours?: string 
 export function suggestLineUnitPrice(
   pricing: ProductPricing | null,
   spots: { type?: string | null; colours?: string | null }[],
+  /** The whole job, for the quantity breaks. */
   qty: number,
+  /** This line's own colour and sizes. */
+  pieces: Pieces[],
 ): { unit: number; qty: number } | null {
   if (!pricing || qty <= 0) return null;
-  const { perUnit } = priceJob(pricing, { qty, prints: printsFromSpots(spots), decoration: pricing.decorations[0] });
+  const { perUnit } = priceJob(pricing, { qty, pieces, prints: printsFromSpots(spots), decoration: pricing.decorations[0] });
   return { unit: perUnit, qty };
 }

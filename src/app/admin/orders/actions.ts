@@ -14,6 +14,7 @@ import type {
   ProductColourJson,
 } from "@/lib/db/rows";
 import { suggestLineUnitPrice } from "@/lib/pricing/quote";
+import { piecesFromSizes } from "@/lib/pricing/recipe";
 import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
 import type { LineProductionStatus } from "@/lib/lineProduction";
 import { mergeAddonSettings, lineAddonTotal } from "@/lib/addonSettings";
@@ -1065,13 +1066,13 @@ export async function changeLineItemProductAction(
   const [{ data: line }, { data: product }] = await Promise.all([
     service
       .from("line_items")
-      .select("id, product_name, unit_price, size_quantities, decorations")
+      .select("id, product_name, design_id, unit_price, size_quantities, decorations")
       .eq("id", lineItemId)
       .eq("order_id", orderId)
       .maybeSingle(),
     service
       .from("products")
-      .select("id, name, colours, wholesale_cost, allowed_decoration_method_ids")
+      .select("id, name, colours, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
       .eq("id", productId)
       .maybeSingle(),
   ]);
@@ -1085,11 +1086,25 @@ export async function changeLineItemProductAction(
 
   // Stale-price nudge: suggest the new product's price when it differs.
   const decorations = (line.decorations ?? {}) as Partial<LineItemDecorations>;
-  const qty = sumSizes((line.size_quantities ?? {}) as Record<string, number>);
+  const sizes = (line.size_quantities ?? {}) as Record<string, number>;
+  // Quantity breaks look at every colour of the same design, like the shop does.
+  const { data: siblings } = line.design_id
+    ? await service
+        .from("line_items")
+        .select("size_quantities")
+        .eq("order_id", orderId)
+        .eq("design_id", line.design_id)
+        .neq("id", lineItemId)
+    : { data: null };
+  const qty = (siblings ?? []).reduce(
+    (n, s) => n + sumSizes((s.size_quantities ?? {}) as Record<string, number>),
+    sumSizes(sizes),
+  );
   const priced = suggestLineUnitPrice(
     pricingForProduct(product, await getPricingContext()),
     decorations.spots ?? [],
     qty,
+    piecesFromSizes(colour.name, sizes),
   );
   const suggestion = priced && Math.abs(priced.unit - line.unit_price) >= 0.01 ? priced : null;
 

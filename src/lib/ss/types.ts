@@ -3,6 +3,7 @@
  * Canadian account, so the base URL is api-ca.ssactivewear.com (see ./client).
  * Image fields are CDN-relative paths (e.g. "Images/Color/34126_f_fm.jpg").
  */
+import type { BlankCosts } from "@/lib/pricing/recipe";
 
 export interface SSStyle {
   styleID: number;
@@ -109,6 +110,7 @@ export interface SSProductDraft {
   photos: { src: string; type: string; colorName?: string; view?: string }[];
   colours: ProductColour[];
   sizes: ProductSize[];
-  wholesaleCost: number;    // representative base cost (min customerPrice)
+  wholesaleCost: number;    // a regular size in most colours
+  costs: BlankCosts;        // every colour and size that costs something else
   stockStatus: "in_stock" | "out_of_stock" | "made_to_order";
 }
