@@ -104,16 +104,23 @@ export function ShopQtyControl({ className }: { className?: string }) {
     else setText(PRESETS.includes(qty) ? "" : String(qty));
   };
 
+  const custom = !PRESETS.includes(qty);
+
   return (
     // One line at every width. On a phone "Prices for ... units" wrapped its
     // last word onto a second row, so below sm the label is a single leading
-    // "Units" and the trailing word is dropped.
-    <div className={cn("flex flex-nowrap items-center gap-1.5 sm:gap-2", className)}>
-      <span className="shrink-0 text-[13px] font-semibold text-dream-ink-soft sm:text-sm">
+    // "Units" and the trailing word is dropped. The chips and the free field
+    // share one white track, so they read as one choice, not loose buttons.
+    <div className={cn("flex flex-nowrap items-center gap-2", className)}>
+      <span className="shrink-0 text-[13px] font-semibold text-dream-ink-soft sm:text-[14px]">
         <span className="sm:hidden">Units</span>
         <span className="hidden sm:inline">Prices for</span>
       </span>
-      <div className="flex items-center gap-1 sm:gap-1.5">
+      <div
+        role="group"
+        aria-label="Units to price the catalog at"
+        className="flex items-center rounded-full border border-dream-line bg-white p-0.5 sm:p-1"
+      >
         {PRESETS.map((n) => (
           <button
             key={n}
@@ -121,10 +128,10 @@ export function ShopQtyControl({ className }: { className?: string }) {
             aria-pressed={qty === n}
             onClick={() => setQty(n)}
             className={cn(
-              "cursor-pointer rounded-full px-2.5 py-1.5 font-display text-[13px] font-semibold transition sm:px-3 sm:text-[14px]",
+              "cursor-pointer rounded-full px-2.5 py-1 font-display text-[13px] font-semibold transition-colors sm:px-3 sm:text-[14px]",
               qty === n
                 ? "bg-dream-purple text-white"
-                : "border border-dream-line bg-white text-dream-ink hover:border-dream-purple/50",
+                : "text-dream-ink hover:bg-dream-lavender-mist",
             )}
           >
             {n}
@@ -143,14 +150,13 @@ export function ShopQtyControl({ className }: { className?: string }) {
           placeholder="Other"
           aria-label="Quantity to price the catalog at"
           className={cn(
-            "h-[32px] w-[3.75rem] rounded-full border bg-white text-center font-display text-[13px] font-semibold text-dream-ink outline-none transition placeholder:text-[12px] placeholder:font-medium placeholder:text-dream-ink/50 sm:h-[34px] sm:w-[4.5rem] sm:text-[14px]",
-            "border-dream-line hover:border-dream-purple/50 focus:border-dream-purple ",
+            "h-[26px] w-[3.5rem] rounded-full bg-transparent text-center font-display text-[13px] font-semibold text-dream-ink outline-none transition-colors placeholder:text-[12px] placeholder:font-medium placeholder:text-dream-ink/50 hover:bg-dream-lavender-mist focus:bg-dream-lavender-mist sm:h-[28px] sm:w-[4.25rem] sm:text-[14px]",
             "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-            !PRESETS.includes(qty) && "border-dream-purple",
+            custom && "bg-dream-purple text-white hover:bg-dream-purple focus:bg-dream-purple-dark",
           )}
         />
       </div>
-      <span className="hidden text-sm font-semibold text-dream-ink-soft sm:inline">units</span>
+      <span className="hidden text-[14px] font-semibold text-dream-ink-soft sm:inline">units</span>
     </div>
   );
 }

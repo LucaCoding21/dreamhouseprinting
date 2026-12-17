@@ -24,6 +24,9 @@
   --color-dream-peach: #ffa97a;
   --color-dream-periwinkle: #8080ff;
   --color-dream-lime: #d9f561;
+  /* Page ground for the shop (and its loading skeleton): a hair lighter
+     than lavender-mist, so white cards and the lavender band both read. */
+  --color-dream-paper: #f8f7fd;
 
   /* App-surface tokens, the clean SaaS look for storefront/portal/admin
      surfaces (white cards on a light ground), distinct from the playful
@@ -408,6 +411,10 @@ body {
   background: #ffffff;
   z-index: -1;
   filter: url("#rough-card-edges");
+}
+/* Selected state (shop category tiles): the same rough card, filled purple. */
+.rough-card-active::before {
+  background: var(--color-dream-purple);
 }
 
 /* iOS: stop native styling on inputs */
