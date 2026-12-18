@@ -41,10 +41,15 @@ import { PriceConfirmDialog } from "@/components/admin/PriceConfirmDialog";
 import { useUnsavedGuard } from "@/components/admin/useUnsavedGuard";
 import { updatePricingRecipeAction } from "./actions";
 import { PriceChart } from "./PriceChart";
+import { CheckerProductPicker } from "./CheckerProductPicker";
 
 export interface CheckerProduct extends PriceSource {
   id: string;
   name: string;
+  image?: string | null;
+  brand?: string | null;
+  style?: string | null;
+  isActive?: boolean;
   /** Decorations it is sold with. Absent = all of them. */
   allowed?: QuoteDecoration[];
 }
@@ -239,15 +244,22 @@ function Checker({
     <Card className="p-5">
       <h2 className="font-display text-lg font-semibold text-dream-ink">Price checker</h2>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Field label="Product" htmlFor={`${uid}-product`} className="min-w-0">
-          <Select id={`${uid}-product`} value={product.id} onChange={(e) => setProductId(e.target.value)}>
-            {options.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({formatCAD(regularBlankCost(p))} blank{parsePriceRules(p.pricing_rules).own ? ", own price" : ""})
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="min-w-0">
+          <Label className="mb-1.5 block">Product</Label>
+          <CheckerProductPicker
+            products={options}
+            value={product}
+            onChange={setProductId}
+            qty={qty}
+            ownPrice={(p) => !!parsePriceRules(p.pricing_rules).own}
+            priceFor={(p) => {
+              if (p.allowed && !p.allowed.includes(decoration)) return null;
+              const pp = productPricing(p, recipe, [decoration]);
+              return pp ? priceJob(pp, job).perUnit : null;
+            }}
+          />
+          <p className="mt-1 text-xs text-dream-muted">{formatCAD(regularBlankCost(product))} blank</p>
+        </div>
         <Field label="Decoration" htmlFor={`${uid}-decoration`} className="min-w-0">
           <Select
             id={`${uid}-decoration`}
