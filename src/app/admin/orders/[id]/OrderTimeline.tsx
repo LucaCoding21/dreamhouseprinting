@@ -20,9 +20,9 @@ import type { OrderRow } from "@/lib/db/rows";
  * They also read from different columns, which already existed:
  * `internal_notes` never leaves the admin, while EVERY entry in
  * `customer_notes` is rendered on the customer's order page. Note that
- * customer_notes is a two-way channel, not an outbox: order placement stamps
- * the customer's own rush request into it with actor "customer", so the lower
- * box shows direction per entry instead of pretending it is all outbound.
+ * customer_notes is a two-way channel, not an outbox: older orders carry the
+ * customer's rush request in it with actor "customer" (placement now files it
+ * under internal notes), so the lower box shows direction per entry.
  */
 export function OrderTimeline({
   order,

@@ -23,6 +23,8 @@ export interface CartItem {
   quantity: number;
   total: number;
   mockupUrl: string | null;
+  /** Email typed when the design was saved, so the cart doesn't ask again. */
+  leadEmail?: string;
   /** ms epoch, set by the adder (we can't call Date.now() at module load). */
   addedAt: number;
 }

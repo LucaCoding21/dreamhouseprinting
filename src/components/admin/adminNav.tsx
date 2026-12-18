@@ -101,6 +101,34 @@ export const NAV: NavItem[] = [
   { label: "Settings", href: "/admin/settings", perm: "settings.manage", Icon: IconSettings },
 ];
 
+/** What each permission is called on screen (the Staff tab and the "no access" notes). */
+export const PERMISSION_LABELS: Record<StaffPermission, string> = {
+  "orders.view": "See orders",
+  "orders.edit": "Edit orders",
+  "orders.pricing": "Change order prices",
+  "proofs.manage": "Proofs",
+  "production.manage": "Production",
+  "products.manage": "Products and pricing",
+  "quotes.manage": "Quotes",
+  "customers.view": "See customers",
+  "customers.edit": "Edit customers",
+  "reports.view": "Reports",
+  "settings.manage": "Settings",
+  "staff.manage": "Staff",
+};
+
+/**
+ * Permissions that are useless without another one: editing an order needs
+ * seeing it. Ticking one ticks what it needs; unticking that unticks it.
+ */
+export const PERMISSION_NEEDS: Partial<Record<StaffPermission, StaffPermission>> = {
+  "orders.edit": "orders.view",
+  "orders.pricing": "orders.view",
+  "proofs.manage": "orders.view",
+  "production.manage": "orders.view",
+  "customers.edit": "customers.view",
+};
+
 /** Dashboard is the only href that is a prefix of every other admin route. */
 export const isNavActive = (href: string, pathname: string) =>
   href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);

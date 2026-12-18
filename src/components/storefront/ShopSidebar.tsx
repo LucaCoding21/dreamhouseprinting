@@ -1,12 +1,13 @@
 import React from "react";
-import Link from "next/link";
+import IntentLink from "@/components/IntentLink";
 import { cn } from "@/lib/cn";
 import type { CategoryRow } from "@/lib/db/rows";
 
 /**
  * Shop All sidebar (PRD §3.3.1): major categories, each able to show its child
  * subcategories indented beneath it (Shirts → Short Sleeve, Long Sleeve, …). The
- * active category (from the URL) is highlighted. Server component: pure links.
+ * active category (from the URL) is highlighted. Links prefetch on hover
+ * (IntentLink), not all at once when the page loads.
  *
  * Sits straight on the page ground (no panel): the photo tiles above already
  * carry the weight, so this is a quiet list for narrowing down.
@@ -61,7 +62,7 @@ export function ShopSidebar({
                     const active = activeSlug === sub.slug;
                     return (
                       <li key={sub.id}>
-                        <Link
+                        <IntentLink
                           scroll={false}
                           href={`/shop?category=${sub.slug}`}
                           aria-current={active ? "page" : undefined}
@@ -73,7 +74,7 @@ export function ShopSidebar({
                           )}
                         >
                           {sub.name}
-                        </Link>
+                        </IntentLink>
                       </li>
                     );
                   })}
@@ -97,7 +98,7 @@ function MajorLink({
   children: React.ReactNode;
 }) {
   return (
-    <Link
+    <IntentLink
       scroll={false}
       href={href}
       aria-current={active ? "page" : undefined}
@@ -109,6 +110,6 @@ function MajorLink({
       )}
     >
       {children}
-    </Link>
+    </IntentLink>
   );
 }

@@ -5,29 +5,57 @@
 import { FULL_COLOUR_PRICING_COUNT } from "@/lib/design/colourCount";
 import { priceJob, type JobInput, type JobPrice, type Pieces, type ProductPricing, type QuotePrint } from "@/lib/pricing/recipe";
 import type { QuoteDecoration } from "@/lib/db/rows";
+import { DEFAULT_MIN_ONLINE_ORDER_QTY } from "@/lib/orders/minimum";
 
 /** Most prints the product-page estimate lets a customer add. */
 export const MAX_PRINTS = 4;
 
 /**
- * Reference quantity the "Save X%" badge is measured against. Anchoring to a
- * small batch rather than one shirt keeps the discount believable. It only
- * drives the badge and the strikethrough, never the price.
+ * The quantity shop-facing prices are quoted at when nobody has picked one:
+ * shop cards, the product page's price line, the home page "from" tags. One
+ * number so a shopper sees the same price on every surface. Never below the
+ * order minimum (referenceQty).
  */
-export const ANCHOR_QTY = 12;
+export const SHOP_REFERENCE_QTY = 25;
+
+export function referenceQty(minQty: number): number {
+  return Math.max(SHOP_REFERENCE_QTY, Math.floor(minQty));
+}
+
+/** Never measure a saving against fewer pieces than this, even with no minimum. */
+const SMALL_BATCH = 12;
+
+/**
+ * The quantity "Save X%" is measured against: the smallest order a customer
+ * can actually place, so the struck-out price is one they could really pay.
+ * It only drives the badge and the strikethrough, never the price.
+ */
+export function anchorQty(minQty: number): number {
+  return Math.max(SMALL_BATCH, Math.floor(minQty));
+}
 
 export interface QuoteResult extends JobPrice {
+  /** Per-piece price at anchorQty, the struck-out "was" price. */
   anchorPerUnit: number;
+  anchorQty: number;
   discountPct: number;
 }
 
-/** A job's price plus its volume discount against a small batch. */
-export function quoteJob(pricing: ProductPricing, input: JobInput): QuoteResult {
+/** A job's price plus its volume discount against the smallest orderable run. */
+export function quoteJob(
+  pricing: ProductPricing,
+  input: JobInput,
+  minQty: number = DEFAULT_MIN_ONLINE_ORDER_QTY,
+): QuoteResult {
   const price = priceJob(pricing, input);
-  const anchorPerUnit = priceJob(pricing, { ...input, qty: ANCHOR_QTY }).perUnit;
+  const anchor = anchorQty(minQty);
+  const anchorPerUnit = priceJob(pricing, { ...input, qty: anchor }).perUnit;
   const discountPct =
-    anchorPerUnit > 0 && price.perUnit < anchorPerUnit ? Math.round((1 - price.perUnit / anchorPerUnit) * 100) : 0;
-  return { ...price, anchorPerUnit, discountPct };
+    input.qty > anchor && anchorPerUnit > 0 && price.perUnit < anchorPerUnit
+      ? Math.round((1 - price.perUnit / anchorPerUnit) * 100)
+      : 0;
+  // A 1-2% "saving" reads as noise next to a struck price, so it isn't shown.
+  return { ...price, anchorPerUnit, anchorQty: anchor, discountPct: discountPct >= 3 ? discountPct : 0 };
 }
 
 /**

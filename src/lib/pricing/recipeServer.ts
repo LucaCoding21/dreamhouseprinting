@@ -13,11 +13,24 @@ import {
   type PricingRecipe,
   type ProductPricing,
 } from "@/lib/pricing/recipe";
-import { QUICK_QUOTE_BLANKS, type QuickQuotePricing } from "@/lib/pricing";
+import {
+  PRICE_TAG_CATEGORY,
+  PRICE_TAG_GROUPS,
+  QUICK_QUOTE_BLANKS,
+  type PriceTagGroup,
+  type QuickQuotePricing,
+  type ShopCategoryFacts,
+} from "@/lib/pricing";
+import { referenceQty, shopUnitPrice } from "@/lib/pricing/quote";
+import { roundDisplayUp } from "@/lib/money";
+import { MINIMUM_ORDER_TAG, getMinimumOrderQty } from "@/lib/orders/minimumServer";
 import type { QuoteDecoration } from "@/lib/db/rows";
 
 /** Cache tag busted when the recipe or a decoration method changes (updateTag). */
 export const PRICING_RECIPE_TAG = "pricing-recipe";
+
+/** Busted when a product goes live, is hidden or deleted (the home "from" tags). */
+export const SHOP_CATALOG_TAG = "shop-catalog";
 
 export interface PricingContext {
   recipe: PricingRecipe;
@@ -103,3 +116,65 @@ export async function withPricing<T extends PriceableProduct>(
   const ctx = await getPricingContext();
   return rows.map((r) => ({ ...r, pricing: pricingForProduct(r, ctx) }));
 }
+
+const NO_FACTS: Record<PriceTagGroup, ShopCategoryFacts> = {
+  shirts: { tag: null, brands: [] },
+  hoodies: { tag: null, brands: [] },
+  hats: { tag: null, brands: [] },
+  bags: { tag: null, brands: [] },
+};
+
+/**
+ * The home and services category tiles: a "from $X" tag priced on what the
+ * shop actually sells (cheapest live product in the category, one 1 colour
+ * print, at the shop's reference quantity) and the brands on sale there.
+ * Cached like the recipe; activating a product busts the same tag.
+ */
+export const getShopCategoryFacts = unstable_cache(
+  async (): Promise<Record<PriceTagGroup, ShopCategoryFacts>> => {
+    const service = createSupabaseServiceClient();
+    if (!service) return NO_FACTS;
+    const [ctx, minQty, products, categories] = await Promise.all([
+      readPricingContext(),
+      getMinimumOrderQty(),
+      service
+        .from("products")
+        .select("brand, category_id, subcategory_id, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
+        .eq("is_active", true),
+      service.from("categories").select("id, slug, parent_id"),
+    ]);
+    if (products.error || categories.error) return NO_FACTS;
+
+    const cats = new Map((categories.data ?? []).map((c) => [c.id, c]));
+    /** The top-level category slug a product sits under. */
+    const majorSlug = (id: string | null): string | null => {
+      const c = id ? cats.get(id) : undefined;
+      if (!c) return null;
+      return c.parent_id ? (cats.get(c.parent_id)?.slug ?? null) : c.slug;
+    };
+
+    const qty = referenceQty(minQty);
+    const out = { ...NO_FACTS };
+    for (const group of PRICE_TAG_GROUPS) {
+      const slug = PRICE_TAG_CATEGORY[group];
+      const inGroup = (products.data ?? []).filter(
+        (p) => majorSlug(p.category_id) === slug || majorSlug(p.subcategory_id) === slug,
+      );
+      const prices = inGroup
+        .map((p) => shopUnitPrice(pricingForProduct(p, ctx), qty))
+        .filter((n): n is number => n !== null && n > 0);
+      const brandCount = new Map<string, number>();
+      for (const p of inGroup) {
+        const b = p.brand?.trim();
+        if (b) brandCount.set(b, (brandCount.get(b) ?? 0) + 1);
+      }
+      out[group] = {
+        tag: prices.length > 0 ? { price: `$${roundDisplayUp(Math.min(...prices))}`, qty } : null,
+        brands: [...brandCount.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b),
+      };
+    }
+    return out;
+  },
+  ["shop-category-facts"],
+  { tags: [PRICING_RECIPE_TAG, MINIMUM_ORDER_TAG, SHOP_CATALOG_TAG], revalidate: 300 },
+);

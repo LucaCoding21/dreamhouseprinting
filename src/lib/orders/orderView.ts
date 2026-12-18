@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { STATUS_META, statusStageIndex, TRACKER_STAGES } from "@/lib/orderStatus";
 import { mergePaymentSettings, etransferOption } from "@/lib/paymentSettings";
+import { mergeBusinessSettings, pickupAddress } from "@/lib/businessSettings";
 import { normalizeAdjustments } from "@/lib/orders/pricingMath";
 import { customerCanSeeProof } from "@/lib/orders/proofVisibility";
 import type { OrderStatus } from "@/lib/db/rows";
@@ -43,6 +44,31 @@ export async function resolveEtransferOption(
   } catch {
     return null;
   }
+}
+
+/** The shop's pickup address for pickup orders, or null. Never throws. */
+export async function resolvePickupAddress(service: SupabaseClient<Database>): Promise<string | null> {
+  try {
+    const { data } = await service.from("settings").select("value").eq("key", "business").maybeSingle();
+    return pickupAddress(mergeBusinessSettings(data?.value));
+  } catch {
+    return null;
+  }
+}
+
+/** Ship-to lines in mailing order, or pickup. */
+function deliveryFrom(order: OrderRow): OrderViewOrder["delivery"] {
+  if (order.fulfillment_method === "pickup") return { method: "pickup" };
+  const a = (order.shipping_address ?? {}) as Partial<
+    Record<"name" | "company" | "street" | "unit" | "city" | "prov" | "postal", string | null>
+  >;
+  const tracking = order.shipping_tracking?.trim() || null;
+  if (!a.street?.trim() && !tracking) return null;
+  const cityLine = [[a.city, a.prov].filter(Boolean).join(", "), a.postal].filter(Boolean).join(" ");
+  const lines = a.street?.trim()
+    ? [a.name, a.company, a.street, a.unit, cityLine].map((l) => l?.trim()).filter((l): l is string => !!l)
+    : [];
+  return { method: "ship", lines, tracking };
 }
 
 /**
@@ -98,10 +124,8 @@ function buildActivity(order: OrderRow, activity: OrderActivityRow[]): OrderView
     entries.push({ at: a.created_at, text: activityText(a.type, detail) });
   }
 
-  const notes = (order.customer_notes ?? []) as { at?: string; actor?: string; text?: string }[];
-  for (const n of notes) {
-    if (!n.text) continue;
-    entries.push({ at: n.at ?? order.created_at, text: n.text });
+  for (const n of shopNotes(order)) {
+    entries.push({ at: n.at ?? order.created_at, text: n.text as string });
   }
 
   // Newest first.
@@ -145,11 +169,19 @@ function buildStageDates(order: OrderRow, activity: OrderActivityRow[]): (string
   return dates;
 }
 
+/**
+ * customer_notes entries written by the shop. Entries with actor "customer"
+ * are the customer's own asks (older orders filed the rush checklist there,
+ * staff to-dos included), so they are not shown back as messages from us.
+ */
+function shopNotes(order: OrderRow) {
+  const notes = (order.customer_notes ?? []) as { at?: string; actor?: string; text?: string }[];
+  return notes.filter((n) => !!n.text && (n.actor ?? "").toLowerCase() !== "customer");
+}
+
 /** Every message Julian sent the customer (from customer_notes), newest first. */
 function customerMessages(order: OrderRow): OrderViewMessage[] {
-  const notes = (order.customer_notes ?? []) as { at?: string; actor?: string; text?: string }[];
-  return notes
-    .filter((n) => !!n.text)
+  return shopNotes(order)
     .map((n) => ({ at: n.at ?? order.created_at, text: n.text as string, actor: n.actor ?? null }))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
@@ -284,6 +316,7 @@ export function serializeOrderView(input: OrderViewInput): OrderViewSerialized {
       paid_at: order.paid_at,
       payment_method: order.payment_method,
       etransfer_reported_at: order.etransfer_reported_at,
+      delivery: deliveryFrom(order),
     },
     lineItems: lineItems.map((li) => {
       const colour = (li.colour ?? {}) as { name?: string; hex?: string };

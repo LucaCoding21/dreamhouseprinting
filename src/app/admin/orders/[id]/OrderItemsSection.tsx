@@ -34,6 +34,8 @@ import {
 import { DEFAULT_LINE_PRODUCTION_STATUS } from "@/lib/lineProduction";
 import { updateLineItemsAction, deleteLineItemAction } from "../actions";
 import { breakdownUnitPrice, toDrafts } from "@/lib/orders/priceBreakdown";
+import { lineVersion } from "@/lib/orders/orderVersion";
+import { useUnsavedChanges } from "../LeaveGuard";
 import type { DecorationSpot, LineItemDecorations } from "../actions";
 
 export function OrderItemsSection({
@@ -139,24 +141,44 @@ export function OrderItemsSection({
   const [items, setItems] = useState<ItemState[]>(initItems);
   const [itemsSnap, setItemsSnap] = useState(() => JSON.stringify(items));
   const itemsDirty = JSON.stringify(items) !== itemsSnap;
+  useUnsavedChanges("order-items", itemsDirty);
 
-  // Items are seeded ONCE, so a line added (or removed) server-side would never
-  // appear until a full page load. Re-seed when the SET of line ids changes. A
-  // refresh must never wipe an edit in progress, so with unsaved edits the new
-  // server list is MERGED instead: lines already on screen keep their edits
-  // (and stay unsaved in the snapshot), new lines are appended, gone lines drop.
-  // That is what lets "Add item" work mid-edit, with one "Save changes" for all.
-  // Field-level server changes are deliberately not picked up here.
+  // What each line looked like on the server when it was put on screen. Saves
+  // send it back, and the server refuses lines someone else changed since
+  // (two admins on one order must not silently overwrite each other).
+  const serverVersions = useMemo(
+    () => Object.fromEntries(detail.lineItems.map((li) => [li.id, lineVersion(li)])),
+    [detail.lineItems],
+  );
+  const [baseVersions, setBaseVersions] = useState(serverVersions);
+  // Lines this page changed server-side itself (a product swap): their next
+  // server version is ours, not a conflict.
+  const [ownChanges, setOwnChanges] = useState<string[]>([]);
+
+  // Re-seed whenever the server's lines change. With no unsaved edits the
+  // screen simply follows the server. A refresh must never wipe an edit in
+  // progress, so with unsaved edits the new server list is MERGED instead:
+  // lines already on screen keep their edits (and their old base version, so
+  // a save over someone else's change is refused), new lines are appended,
+  // gone lines drop. That is what lets "Add item" work mid-edit.
   // React's documented "adjust state when props change" pattern (a render-phase
   // setState, re-run immediately, no extra paint) rather than an effect, which
   // would flash the stale list first.
-  const lineIdKey = detail.lineItems.map((li) => li.id).sort().join(",");
-  const [seededIds, setSeededIds] = useState(lineIdKey);
-  if (lineIdKey !== seededIds) {
+  const serverKey = Object.entries(serverVersions)
+    .map(([id, v]) => `${id}:${v}`)
+    .sort()
+    .join(",");
+  const [seededKey, setSeededKey] = useState(serverKey);
+  if (serverKey !== seededKey) {
     const fresh = initItems();
     if (!itemsDirty) {
-      setItems(fresh);
-      setItemsSnap(JSON.stringify(fresh));
+      // The price nudge from a product swap is UI-only (never stored), so it
+      // rides over from the screen or the swap's own refresh would drop it.
+      const nudges = new Map(items.map((it) => [it.id, it.priceSuggestion]));
+      const next = fresh.map((it) => ({ ...it, priceSuggestion: nudges.get(it.id) ?? it.priceSuggestion }));
+      setItems(next);
+      setItemsSnap(JSON.stringify(next));
+      setBaseVersions(serverVersions);
     } else {
       const freshIds = new Set(fresh.map((it) => it.id));
       const onScreen = new Set(items.map((it) => it.id));
@@ -165,8 +187,15 @@ export function OrderItemsSection({
       setItemsSnap(
         JSON.stringify([...(JSON.parse(itemsSnap) as ItemState[]).filter((it) => freshIds.has(it.id)), ...added]),
       );
+      const next: Record<string, string> = {};
+      for (const id of freshIds) {
+        const keepOld = onScreen.has(id) && !ownChanges.includes(id) && baseVersions[id];
+        next[id] = keepOld ? baseVersions[id] : serverVersions[id];
+      }
+      setBaseVersions(next);
     }
-    setSeededIds(lineIdKey);
+    setOwnChanges([]);
+    setSeededKey(serverKey);
   }
 
   // A line priced from a breakdown keeps its unit price in step with the
@@ -188,6 +217,7 @@ export function OrderItemsSection({
       arr.map((it) => (it.id === id ? { ...it, productName: name, priceSuggestion } : it));
     setItems(apply);
     setItemsSnap((snap) => JSON.stringify(apply(JSON.parse(snap) as ItemState[])));
+    setOwnChanges((ids) => [...ids, id]);
   };
 
   // Move a line to a new position; the lines in between shift one place
@@ -249,9 +279,13 @@ export function OrderItemsSection({
               priceCharges: it.priceCharges.map((c) => ({ ...c, amount: Number(c.amount) || 0 })),
             },
           })),
+          baseVersions,
         ),
       "Items saved",
-      () => setItemsSnap(JSON.stringify(items)),
+      (res) => {
+        setItemsSnap(JSON.stringify(items));
+        setBaseVersions((prev) => ({ ...prev, ...res.versions }));
+      },
     );
   }
 
@@ -264,7 +298,6 @@ export function OrderItemsSection({
       // the current items: unsaved edits on the other lines stay unsaved
       // (overwriting greyed out Save and stranded them).
       setItemsSnap((snap) => JSON.stringify((JSON.parse(snap) as ItemState[]).filter((it) => it.id !== id)));
-      setSeededIds((key) => key.split(",").filter((k) => k !== id).join(","));
       setRemoving(null);
     });
   }

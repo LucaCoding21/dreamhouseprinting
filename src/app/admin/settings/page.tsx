@@ -1,4 +1,4 @@
-import { requirePermission, type StaffPermission } from "@/lib/auth";
+import { hasPermission, requirePermission, type StaffPermission } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { mergeCheckoutSettings } from "@/lib/checkoutSettings";
 import { mergePaymentSettings } from "@/lib/paymentSettings";
@@ -37,7 +37,8 @@ export default async function AdminSettingsPage() {
 
   const decorationMethods = (methods ?? []) as DecorationMethodRow[];
 
-  const staffRows = ((staff ?? []) as ProfileRow[]).map((p) => ({
+  // The staff list (names, emails, access) is only for those who manage staff.
+  const staffRows = (hasPermission(me, "staff.manage") ? ((staff ?? []) as ProfileRow[]) : []).map((p) => ({
     id: p.id,
     name: p.name,
     email: p.email,
@@ -70,7 +71,7 @@ export default async function AdminSettingsPage() {
   return (
     <SettingsClient
       decorationMethods={decorationMethods}
-      staff={staffRows}
+      staff={hasPermission(me, "staff.manage") ? staffRows : null}
       meId={me?.id ?? null}
       emailTemplates={emailTemplates}
       emailPreview={emailPreview}

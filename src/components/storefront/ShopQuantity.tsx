@@ -9,6 +9,7 @@ import React, {
 import { cn } from "@/lib/cn";
 import { qtyFloor, quantityPresets } from "@/lib/orders/minimum";
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
+import { SHOP_REFERENCE_QTY } from "@/lib/pricing/quote";
 
 /**
  * Universal shop quantity: one number shared by every catalog card, so the
@@ -19,7 +20,7 @@ import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
  */
 
 const QTY_MAX = 1000;
-export const DEFAULT_SHOP_QTY = 25; // matches the product page's DEFAULT_QTY
+export const DEFAULT_SHOP_QTY = SHOP_REFERENCE_QTY; // same as the product page and home tags
 // Round-number chips; the live minimum is put in front of them.
 const BASE_PRESETS = [10, 25, 50, 100];
 

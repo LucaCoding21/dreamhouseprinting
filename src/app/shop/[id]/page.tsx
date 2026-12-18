@@ -17,6 +17,10 @@ import { ProductGallery } from "./ProductGallery";
 import { ProductCard } from "@/components/storefront/ProductCard";
 import { HelpPrompt } from "@/components/support/HelpPrompt";
 import { getProfile, isStaff } from "@/lib/auth";
+import { getMinimumOrderQty } from "@/lib/orders/minimumServer";
+import { referenceQty, shopUnitPrice } from "@/lib/pricing/quote";
+import { formatCAD } from "@/lib/money";
+import { pageMetadata } from "@/lib/seo";
 
 /**
  * Staff can open this page for an INACTIVE product as a 1:1 draft preview
@@ -39,12 +43,20 @@ export async function generateMetadata({
   const { id } = await params;
   const product = await getProductById(id);
   if (!product || !(await canView(product))) return { title: "Product | Dreamhouse Printing" };
-  return {
-    title: `${product.name} | Dreamhouse Printing`,
-    description:
-      product.description ??
-      `Customize the ${product.name}, pick a colour, add your art, and we'll print it.`,
-  };
+  // The S&S description is a spec-sheet bullet list ("8 oz./yd², 20
+  // singles..."), so search results get a plain sentence with a real price.
+  const qty = referenceQty(await getMinimumOrderQty());
+  const unit = shopUnitPrice(product.pricing, qty);
+  const image = enabledColours(product)[0]?.images?.front ?? undefined;
+  const meta = pageMetadata({
+    title: `Custom ${product.name} | Dreamhouse Printing`,
+    description: `Customize the ${product.name}${product.brand ? ` by ${product.brand}` : ""} with your logo, printed in Vancouver.${
+      unit ? ` From ${formatCAD(unit)} each at ${qty} pieces.` : ""
+    } Free proof before we print.`,
+    path: `/shop/${product.id}`,
+    ...(image ? { image, imageAlt: product.name } : {}),
+  });
+  return product.is_active ? meta : { ...meta, robots: { index: false } };
 }
 
 /** "Unisex Heavy Cotton T-Shirt" -> "Unisex Heavy Cotton..": the phone-width
@@ -228,12 +240,21 @@ export default async function ProductDetailPage({
         </ol>
       </nav>
 
+      {product.stock_status === "out_of_stock" && (
+        <p className="mb-6 rounded-xl bg-dream-sun/40 px-4 py-3 text-[14px] text-dream-ink">
+          Out of stock right now.{" "}
+          <Link href="/#quick-quote" className="font-semibold text-dream-purple underline">
+            Get a quick quote
+          </Link>{" "}
+          and we&apos;ll suggest a close match.
+        </p>
+      )}
+
       {/* Interactive gallery + buy box */}
       <ProductGallery
         productId={product.id}
         ssStyleId={product.ss_style_id}
         brand={product.brand}
-        sku={product.ss_part_number}
         name={product.name}
         colours={colours}
         sizes={sizes}
@@ -298,8 +319,8 @@ function ValueProps() {
       tilt: "rotate-3",
     },
     {
-      title: "Local Vancouver delivery",
-      desc: "Free drop-off across the city, printed in-house.",
+      title: "Shipping included",
+      desc: "Built into the price, or pick up from our Vancouver shop.",
       icon: <TruckIcon className="h-7 w-7" />,
       badge: "bg-dream-peach text-dream-ink",
       tilt: "-rotate-2",

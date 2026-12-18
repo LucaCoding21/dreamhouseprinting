@@ -19,6 +19,8 @@ import {
   type PriceAdjustment,
 } from "@/lib/orders/pricingMath";
 import { updateOrderPricingAction } from "../actions";
+import { pricingVersion } from "@/lib/orders/orderVersion";
+import { useUnsavedChanges } from "../LeaveGuard";
 import { LBL, useOrderAction, type Can, type Detail, type StoredAddress } from "./shared";
 
 type PriceKey = "subtotal" | "setupFees" | "rush" | "shipping" | "tax";
@@ -76,6 +78,9 @@ export function PricingCard({ detail, can }: { detail: Detail; can: Can }) {
   const editable = JSON.stringify({ price, discountType, discountValue, discountLabel, adjustments });
   const [savedSnap, setSavedSnap] = useState(editable);
   const dirty = editable !== savedSnap;
+  useUnsavedChanges("order-pricing", dirty);
+  // The stored pricing this card was mounted on (it remounts when that changes).
+  const [baseVersion] = useState(() => pricingVersion(order.pricing));
 
   // Tax follows the ship-to province; pickup and unreadable provinces fall back
   // to the shop's own province rather than charging nothing.
@@ -350,7 +355,8 @@ export function PricingCard({ detail, can }: { detail: Detail; can: Can }) {
                       adjustments,
                       total,
                     },
-                    !!order.paid_at
+                    !!order.paid_at,
+                    baseVersion
                   ),
                 "Pricing saved",
                 () => setSavedSnap(editable)

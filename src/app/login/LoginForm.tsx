@@ -15,7 +15,7 @@ export function LoginForm({ next }: { next: string }) {
     <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
       <Field label="Email" required>
-        <Input name="email" type="email" autoComplete="email" placeholder="you@example.com" required />
+        <Input name="email" type="email" autoComplete="email" placeholder="you@example.com" defaultValue={state.email} required />
       </Field>
       <Field label="Password" required>
         <PasswordInput name="password" autoComplete="current-password" placeholder="••••••••" required />

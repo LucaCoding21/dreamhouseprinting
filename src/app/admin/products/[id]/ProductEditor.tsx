@@ -32,12 +32,26 @@ import { ProductPriceCard, ownPricingOf, priceProblem, toPriceDraft } from "./Pr
 import { PrintAreaEditor, type PrintAreasHandle } from "./PrintAreaEditor";
 import { AddCategoryDialog } from "../CategoriesPanel";
 import { swatchStyle } from "@/lib/swatch";
+import { PriceConfirmDialog } from "@/components/admin/PriceConfirmDialog";
+import { useUnsavedGuard } from "@/components/admin/useUnsavedGuard";
+import type { PriceImpact } from "@/lib/pricing/priceGuards";
 
 /** Category menu value that opens the add dialog instead of selecting. */
 const NEW_CATEGORY = "__new_category__";
 
 type Colour = ProductColourJson & { enabled?: boolean; primary?: boolean };
 type Size = ProductSizeJson & { enabled?: boolean };
+
+/** S&S descriptions arrive with HTML entities ("Softstyle&#39;s"); show the text. */
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&quot;|&#34;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
 
 export function ProductEditor({
   product,
@@ -62,14 +76,13 @@ export function ProductEditor({
   const sizes = (product.sizes ?? []) as unknown as Size[];
 
   const [name, setName] = useState(product.name);
-  const [description, setDescription] = useState(product.description ?? "");
+  const [description, setDescription] = useState(() => decodeEntities(product.description ?? ""));
   const [categoryId, setCategoryId] = useState(product.category_id ?? "");
   // "+ New category" from the menu: added rows show (and stay selected)
   // before the router refresh brings them back in the categories prop.
   const [addingCategory, setAddingCategory] = useState(false);
   const [addedCategories, setAddedCategories] = useState<CategoryRow[]>([]);
   const allCategories = [...categories, ...addedCategories.filter((a) => !categories.some((c) => c.id === a.id))];
-  const [leadTime, setLeadTime] = useState(String(product.lead_time_days ?? 7));
   const [stockStatus, setStockStatus] = useState(product.stock_status);
   const [allowed, setAllowed] = useState<Set<string>>(
     new Set((product.allowed_decoration_method_ids ?? []) as string[])
@@ -175,34 +188,64 @@ export function ProductEditor({
     return next;
   }
 
-  function save() {
+  // Everything on the page except the print areas (they track their own),
+  // so leaving with unsaved edits can ask first.
+  const snapshot = JSON.stringify([
+    name,
+    description,
+    categoryId,
+    stockStatus,
+    [...allowed].sort(),
+    [...enColours].sort(),
+    [...enSizes].sort(),
+    thumbColour,
+    thumbView,
+    own,
+  ]);
+  const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
+  const isDirty = () => snapshot !== savedSnapshot || !!areasRef.current?.dirty();
+  const guard = useUnsavedGuard(isDirty);
+  const [confirm, setConfirm] = useState<PriceImpact | null>(null);
+
+  function save(confirmed = false) {
     const problem = priceProblem(price);
     if (problem) {
       toast({ title: "Not saved", description: problem, variant: "error" });
       return;
     }
+    const snap = snapshot;
     startSave(async () => {
+      const res = await updateProductAction(
+        product.id,
+        {
+          name,
+          description,
+          categoryId: categoryId || null,
+          stockStatus: stockStatus as "in_stock" | "out_of_stock" | "made_to_order",
+          allowedDecorationMethodIds: [...allowed],
+          enabledColours: [...enColours],
+          enabledSizes: [...enSizes],
+          thumbnailColour: thumbColour && enColours.has(thumbColour) ? thumbColour : null,
+          thumbnailView: thumbView,
+          ownPricing: own,
+        },
+        { confirmed },
+      );
+      if (res.confirm) {
+        setConfirm(res.confirm);
+        return;
+      }
+      setConfirm(null);
+      if (res.error) {
+        toast({ title: "Save failed", description: res.error, variant: "error" });
+        return;
+      }
+      setSavedSnapshot(snap);
       // One Save for the whole page, print areas included.
       const areasError = areasRef.current?.dirty() ? await areasRef.current.save() : null;
-      const res = await updateProductAction(product.id, {
-        name,
-        description,
-        categoryId: categoryId || null,
-        leadTimeDays: Number(leadTime) || 7,
-        stockStatus: stockStatus as "in_stock" | "out_of_stock" | "made_to_order",
-        allowedDecorationMethodIds: [...allowed],
-        enabledColours: [...enColours],
-        enabledSizes: [...enSizes],
-        thumbnailColour: thumbColour && enColours.has(thumbColour) ? thumbColour : null,
-        thumbnailView: thumbView,
-        ownPricing: own,
-      });
-      const error = res.error ?? areasError;
-      if (error) toast({ title: "Save failed", description: error, variant: "error" });
-      else {
-        toast({ title: "Saved", variant: "success" });
-        router.refresh();
-      }
+      if (areasError) toast({ title: "Print areas not saved", description: areasError, variant: "error" });
+      else toast({ title: "Saved", variant: "success" });
+      router.refresh();
     });
   }
 
@@ -244,7 +287,11 @@ export function ProductEditor({
     if (next.isFeatured !== undefined) setIsFeatured(next.isFeatured);
     const res = await setProductFlagsAction(product.id, next);
     if (res.error) {
-      toast({ title: "Update failed", description: res.error, variant: "error" });
+      // The switch flipped before the server said no: put it back.
+      if (next.isActive !== undefined) setIsActive(!next.isActive);
+      if (next.isFeatured !== undefined) setIsFeatured(!next.isFeatured);
+      const unsaved = next.isActive && isDirty() ? " Save your changes first." : "";
+      toast({ title: "Update failed", description: res.error + unsaved, variant: "error" });
       router.refresh();
     }
   }
@@ -271,7 +318,7 @@ export function ProductEditor({
           </>
         }
       >
-        <Button variant="ghost" onClick={() => router.push("/admin/products")}>
+        <Button variant="ghost" onClick={() => guard.push("/admin/products")}>
           All products
         </Button>
         {/* Opens the real /shop/[id] page in a new tab. For inactive products
@@ -292,7 +339,7 @@ export function ProductEditor({
         <Button variant="secondary" onClick={sync} loading={syncing}>
           Sync from S&amp;S
         </Button>
-        <Button variant="primary" onClick={save} loading={saving}>
+        <Button variant="primary" onClick={() => save()} loading={saving}>
           Save changes
         </Button>
       </AdminHeader>
@@ -675,9 +722,6 @@ export function ProductEditor({
               <CardTitle>Stock</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Field label="Lead time (days)">
-                <Input type="number" value={leadTime} onChange={(e) => setLeadTime(e.target.value)} />
-              </Field>
               <Field label="Stock status">
                 <Select value={stockStatus} onChange={(e) => setStockStatus(e.target.value)}>
                   <option value="in_stock">In stock</option>
@@ -724,6 +768,8 @@ export function ProductEditor({
           </Card>
         </div>
       </div>
+      <PriceConfirmDialog impact={confirm} saving={saving} onCancel={() => setConfirm(null)} onConfirm={() => save(true)} />
+      {guard.dialog}
     </div>
   );
 }

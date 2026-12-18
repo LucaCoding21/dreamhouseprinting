@@ -4,6 +4,7 @@ import { getUser } from "@/lib/auth";
 import { getOrCreateGuestToken } from "@/lib/guest";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { sendDesignSavedEmail } from "@/lib/notify";
+import { inBackground } from "@/lib/background";
 import type { Json } from "@/lib/db/types";
 
 const asJson = (v: unknown) => v as unknown as Json;
@@ -94,11 +95,16 @@ async function signAll(
   service: ReturnType<typeof requireSupabaseServiceClient>,
   items: { bucket: string; path: string }[]
 ) {
+  // One request per bucket, all buckets at once (a design touches two).
+  const byBucket = new Map<string, string[]>();
+  for (const it of items) byBucket.set(it.bucket, [...(byBucket.get(it.bucket) ?? []), it.path]);
   const out: Record<string, string> = {};
-  for (const it of items) {
-    const { data } = await service.storage.from(it.bucket).createSignedUrl(it.path, YEAR);
-    if (data?.signedUrl) out[it.path] = data.signedUrl;
-  }
+  await Promise.all(
+    [...byBucket].map(async ([bucket, paths]) => {
+      const { data } = await service.storage.from(bucket).createSignedUrls(paths, YEAR);
+      for (const d of data ?? []) if (d.path && d.signedUrl) out[d.path] = d.signedUrl;
+    })
+  );
   return out;
 }
 
@@ -119,6 +125,20 @@ function rewriteStagedSrcs(node: unknown, urlOfPath: (path: string) => string | 
   }
 }
 
+type ArtworkEntry = { name: string; path: string; url: string | null };
+
+/** The row's stored print files plus this save's uploads, one per path. A
+ *  re-save of a reopened design sends only what was uploaded this time, so
+ *  replacing the list would drop the original files. */
+function mergeArtwork(stored: Json | null | undefined, fresh: ArtworkEntry[]): ArtworkEntry[] {
+  const byPath = new Map<string, ArtworkEntry>();
+  for (const a of Array.isArray(stored) ? (stored as unknown as ArtworkEntry[]) : []) {
+    if (a && typeof a.path === "string") byPath.set(a.path, a);
+  }
+  for (const a of fresh) byPath.set(a.path, a);
+  return [...byPath.values()];
+}
+
 /** Persist a Design (draft or submitted) with its mockups + artwork. Shared by save + submit. */
 async function persistDesign(
   service: ReturnType<typeof requireSupabaseServiceClient>,
@@ -133,7 +153,8 @@ async function persistDesign(
   const prefix = ownerPathPrefix(owner);
   const referenced = [...input.mockups, ...input.artwork, ...sceneImages];
   if (referenced.some((it) => !it.path.startsWith(prefix))) {
-    throw new Error("Those uploaded files could not be verified. Please re-upload and try again.");
+    // The client re-sends its uploads on this message (matched there), so no re-upload is needed.
+    throw new Error("We couldn't attach your uploaded files. Please try again.");
   }
   const signed = await signAll(service, referenced);
   const mockupImages = input.mockups.map((m) => ({ view: m.view, path: m.path, url: signed[m.path] ?? null }));
@@ -163,9 +184,34 @@ async function persistDesign(
   };
 
   if (input.designId) {
-    const q = service.from("designs").update(row).eq("id", input.designId);
-    const scoped = isUser ? q.eq("customer_id", owner.userId) : q.eq("guest_token", owner.guestToken);
-    const { data, error } = await scoped.select("id").single();
+    const q = service
+      .from("designs")
+      .select("status, name, lead_email, source_artwork_files")
+      .eq("id", input.designId);
+    const [{ data: existing, error: readErr }, { count: onOrders, error: countErr }] = await Promise.all([
+      isUser ? q.eq("customer_id", owner.userId).maybeSingle() : q.eq("guest_token", owner.guestToken).maybeSingle(),
+      service.from("line_items").select("id", { count: "exact", head: true }).eq("design_id", input.designId),
+    ]);
+    if (readErr || countErr) throw new Error((readErr ?? countErr)!.message);
+    if (!existing) throw new Error("That design could not be found. Please start a new one.");
+
+    const merged = {
+      ...row,
+      name: row.name ?? existing.name,
+      lead_email: row.lead_email ?? existing.lead_email,
+      source_artwork_files: asJson(mergeArtwork(existing.source_artwork_files, sourceArtwork)),
+    };
+    // A design a placed order points at is that order's record: saving it again
+    // starts a copy, so the order keeps the art and sizes it was priced on.
+    if (existing.status !== "draft" || (onOrders ?? 0) > 0) {
+      const { data, error } = await service.from("designs").insert(merged).select("id").single();
+      if (error) throw new Error(error.message);
+      return { id: data.id, created: false, mockupUrl };
+    }
+    const u = service.from("designs").update(merged).eq("id", input.designId);
+    const { data, error } = await (isUser ? u.eq("customer_id", owner.userId) : u.eq("guest_token", owner.guestToken))
+      .select("id")
+      .single();
     if (error) throw new Error(error.message);
     return { id: data.id, created: false, mockupUrl };
   }
@@ -176,19 +222,19 @@ async function persistDesign(
 
 export async function saveDraftAction(
   input: DesignSubmitInput
-): Promise<{ designId?: string; needsLogin?: boolean; error?: string }> {
+): Promise<{ designId?: string; mockupUrl?: string | null; needsLogin?: boolean; error?: string }> {
   const user = await getUser();
   const service = requireSupabaseServiceClient();
   try {
     if (user) {
-      const { id: designId } = await persistDesign(service, { userId: user.id }, input, "draft");
-      return { designId };
+      const { id: designId, mockupUrl } = await persistDesign(service, { userId: user.id }, input, "draft");
+      return { designId, mockupUrl };
     }
     // Guest parking a draft on the way to sign-in: no email to send yet.
     if (input.holdForAccount) {
       const guestToken = await getOrCreateGuestToken();
-      const { id: designId } = await persistDesign(service, { guestToken }, input, "draft");
-      return { designId };
+      const { id: designId, mockupUrl } = await persistDesign(service, { guestToken }, input, "draft");
+      return { designId, mockupUrl };
     }
     // Guest path, proceed with just an email, identified by a cookie token.
     const leadEmail = input.leadEmail?.trim();
@@ -199,7 +245,7 @@ export async function saveDraftAction(
     // Send the "your design is saved" email, only on first save (a new row),
     // and never let an email failure fail the save the customer just made.
     if (created) {
-      try {
+      inBackground("design saved email", async () => {
         const { data: product } = await service
           .from("products")
           .select("name")
@@ -213,11 +259,9 @@ export async function saveDraftAction(
           guestToken,
           mockupUrl,
         });
-      } catch (e) {
-        console.error("[design] saved-email failed", e);
-      }
+      });
     }
-    return { designId };
+    return { designId, mockupUrl };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not save draft" };
   }

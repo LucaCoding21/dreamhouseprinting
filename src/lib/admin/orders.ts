@@ -152,7 +152,7 @@ export async function getAdminOrder(id: string): Promise<AdminOrderDetail | null
     productIds.length
       ? supabase
           .from("products")
-          .select("id, name, brand, ss_style_name, ss_style_id, colours, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
+          .select("id, name, brand, ss_style_name, ss_style_id, colours, sizes, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
           .in("id", productIds)
       : Promise.resolve({ data: [] }),
     // Print areas ride along for their per-size limits (select * so this
@@ -168,11 +168,12 @@ export async function getAdminOrder(id: string): Promise<AdminOrderDetail | null
     size_limits?: unknown;
   }[];
   const pricedProducts = await withPricing(
-    (productsRes.data ?? []) as (Omit<OrderProduct, "pricing"> &
-      Pick<ProductRow, "wholesale_cost" | "pricing_rules" | "allowed_decoration_method_ids">)[],
+    (productsRes.data ?? []) as (Omit<OrderProduct, "pricing" | "sizes"> &
+      Pick<ProductRow, "wholesale_cost" | "pricing_rules" | "allowed_decoration_method_ids" | "sizes">)[],
   );
   const products: OrderProduct[] = pricedProducts.map((p) => ({
     ...p,
+    sizes: ((p.sizes ?? []) as unknown as { name?: string }[]).map((s) => s.name ?? "").filter(Boolean),
     printAreas: printAreaRows
       .filter((a) => a.product_id === p.id)
       .map((a) => ({ name: a.name, sizeLimits: parseSizeLimits(a.size_limits) })),

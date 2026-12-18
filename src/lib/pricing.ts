@@ -1,5 +1,4 @@
 import type { PrintLocation, PrintSpec } from "@/lib/formTypes";
-import { roundDisplayUp } from "@/lib/money";
 import { priceJob, type ProductPricing } from "@/lib/pricing/recipe";
 import type { QuoteDecoration } from "@/lib/db/rows";
 
@@ -26,14 +25,16 @@ export const QUICK_QUOTE_BLANKS: Record<
     /** Used when that product isn't in the catalog. */
     blankCost: number;
     decorations: QuoteDecoration[];
+    /** Shown with the estimate, so it's clear which blank it prices. */
+    label: string;
   }
 > = {
-  "t-shirts": { style: "5000", blankCost: 3.44, decorations: ["screen", "dtf", "embroidery"] },
-  hoodies: { style: "18500", blankCost: 16.02, decorations: ["screen", "dtf", "embroidery"] },
-  crewnecks: { style: "18000", blankCost: 10.07, decorations: ["screen", "dtf", "embroidery"] },
-  "tote-bags": { style: "Q4500", blankCost: 1.97, decorations: ["screen", "dtf", "embroidery"] },
-  toque: { style: "SP12", blankCost: 4.31, decorations: ["embroidery"] },
-  "dad-cap": { style: "6245PT", blankCost: 9.92, decorations: ["embroidery"] },
+  "t-shirts": { style: "5000", blankCost: 3.44, decorations: ["screen", "dtf", "embroidery"], label: "Gildan 5000" },
+  hoodies: { style: "18500", blankCost: 16.02, decorations: ["screen", "dtf", "embroidery"], label: "Gildan 18500" },
+  crewnecks: { style: "18000", blankCost: 10.07, decorations: ["screen", "dtf", "embroidery"], label: "Gildan 18000" },
+  "tote-bags": { style: "Q4500", blankCost: 1.97, decorations: ["screen", "dtf", "embroidery"], label: "Q-Tees Q4500" },
+  toque: { style: "SP12", blankCost: 4.31, decorations: ["embroidery"], label: "Sportsman SP12" },
+  "dad-cap": { style: "6245PT", blankCost: 9.92, decorations: ["embroidery"], label: "YP Classics 6245PT" },
 };
 
 /** Prices for the quick quote's garments. Null = nothing to quote, ask Julian. */
@@ -79,36 +80,33 @@ export function calculateQuoteForPrints(
 
 /* ------------------------------ "from $X" tags ------------------------------ */
 
+/** The four category tiles on the home and services pages. */
 export type PriceTagGroup = "shirts" | "hoodies" | "hats" | "bags";
 
-const TAG_GARMENTS: Record<PriceTagGroup, PricedProduct[]> = {
-  shirts: ["t-shirts"],
-  hoodies: ["hoodies"],
-  hats: ["toque", "dad-cap"],
-  bags: ["tote-bags"],
+export const PRICE_TAG_GROUPS: PriceTagGroup[] = ["shirts", "hoodies", "hats", "bags"];
+
+/** Shop category slug each tile links to. */
+export const PRICE_TAG_CATEGORY: Record<PriceTagGroup, string> = {
+  shirts: "shirts",
+  hoodies: "hoodies",
+  hats: "hats-toques",
+  bags: "totes",
 };
 
-/** A big order, where the price is about as low as it gets. */
-const TAG_QTY = 250;
-
 /**
- * The marketing pages' "from $X" tags: the cheapest garment in each group with
- * one 1 colour print. Rounded UP, so nobody is promised less than they'd pay.
+ * A tile's "from $X" tag: the cheapest LIVE product in that shop category,
+ * one 1 colour print, at `qty` pieces (rounded up to the dollar). Null when the
+ * category has nothing priced, so no tag shows rather than a made-up one.
  */
-export function priceTags(pricing: QuickQuotePricing): Record<PriceTagGroup, string | null> {
-  const tag = (garments: PricedProduct[]) => {
-    const prices = garments
-      .map((g) => pricing[g])
-      .filter((p): p is ProductPricing => p !== null)
-      .map((p) => priceJob(p, { qty: TAG_QTY, prints: [{ colours: 1 }], decoration: p.decorations[0] }).perUnit);
-    return prices.length > 0 ? `$${roundDisplayUp(Math.min(...prices))}` : null;
-  };
-  return {
-    shirts: tag(TAG_GARMENTS.shirts),
-    hoodies: tag(TAG_GARMENTS.hoodies),
-    hats: tag(TAG_GARMENTS.hats),
-    bags: tag(TAG_GARMENTS.bags),
-  };
+export interface PriceTag {
+  price: string;
+  qty: number;
+}
+
+export interface ShopCategoryFacts {
+  tag: PriceTag | null;
+  /** Brands of the live products in the category, most common first. */
+  brands: string[];
 }
 
 // Customer-facing display rounding: round DOWN to the nearest whole dollar so

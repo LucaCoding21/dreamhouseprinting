@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import type { PriceTagGroup } from "@/lib/pricing";
+import type { PriceTag, PriceTagGroup } from "@/lib/pricing";
 
 type Category = {
   label: string;
@@ -75,8 +75,9 @@ const CATEGORIES: Category[] = [
   },
 ];
 
-/** `prices` fills the "from $X" tags, worked out from the live pricing. */
-export default function ShopByCategories({ prices }: { prices: Record<PriceTagGroup, string | null> }) {
+/** `prices` fills the "from $X" tags: the cheapest live product in each
+ *  category at the shop's reference quantity (lib/pricing/recipeServer). */
+export default function ShopByCategories({ prices }: { prices: Record<PriceTagGroup, PriceTag | null> }) {
   return (
     <section id="ready-to-print" className="relative scroll-mt-16 bg-white">
       <div className="mx-auto max-w-[1620px] px-6 pt-10 pb-10 sm:pt-14 sm:pb-16 lg:px-12 lg:pt-16 lg:pb-20">
@@ -98,7 +99,6 @@ export default function ShopByCategories({ prices }: { prices: Record<PriceTagGr
           >
             {prices[cat.priceGroup] && (
               <span
-                aria-hidden="true"
                 className="price-tag-alive pointer-events-none absolute -top-3 right-3 z-20 inline-flex items-baseline gap-1 rounded-full bg-dream-purple px-3.5 py-1.5 font-display text-white shadow-[0_3px_0_0_rgba(27,20,88,0.5)] ring-2 ring-white sm:-top-4 sm:gap-1.5 sm:px-5 sm:py-2.5 sm:shadow-[0_4px_0_0_rgba(27,20,88,0.5)]"
                 style={{ "--base-tilt": `${cat.tagTilt}deg` } as CSSProperties}
               >
@@ -106,7 +106,10 @@ export default function ShopByCategories({ prices }: { prices: Record<PriceTagGr
                   from
                 </span>
                 <span className="font-display text-base font-bold leading-none sm:text-xl">
-                  {prices[cat.priceGroup]}
+                  {prices[cat.priceGroup]!.price}
+                </span>
+                <span className="text-[12px] font-semibold text-white/85 sm:text-[14px]">
+                  at {prices[cat.priceGroup]!.qty}
                 </span>
               </span>
             )}

@@ -2,6 +2,7 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 import { notifyJulian } from "@/lib/notify";
+import { inBackground } from "@/lib/background";
 import { syncProductionClock } from "@/lib/orders/turnaroundServer";
 import type { Json } from "@/lib/db/types";
 import type { OrderStatus } from "@/lib/db/rows";
@@ -69,6 +70,11 @@ export async function approveProofCore(
   if (!ACTIONABLE_PROOF_STATUSES.has(order.status as OrderStatus)) {
     return { error: proofLockedMessage(order.status as OrderStatus) };
   }
+  // Only a proof that was sent for approval can be approved. A stale tab after
+  // a change request would otherwise approve a newer, unsent upload.
+  if (order.status !== "proof_ready") {
+    return { error: "This proof isn't waiting for approval any more. Refresh the page to see the latest." };
+  }
 
   // A proof set (front / back / …) is sent together and reviewed as one, the
   // decision covers every still-pending proof on the order, not just the tile
@@ -95,12 +101,14 @@ export async function approveProofCore(
     detail: asJson({ proofId }),
   });
 
-  const label = await orderLabel(service, orderId);
-  await notifyJulian(
-    `Proof approved: ${label}`,
-    `The customer approved the proof on order ${label} and was taken straight to payment. You'll get another email once it's paid. If pricing changed since the proof went out, update it on the order page; the payment amount always follows the current total.`,
-    { orderId, kicker: "Proof approved", tone: "success", amountLabel: "Awaiting payment" }
-  );
+  inBackground("proof approved notice", async () => {
+    const label = await orderLabel(service, orderId);
+    await notifyJulian(
+      `Proof approved: ${label}`,
+      `The customer approved the proof on order ${label} and was taken straight to payment. You'll get another email once it's paid. If pricing changed since the proof went out, update it on the order page; the payment amount always follows the current total.`,
+      { orderId, kicker: "Proof approved", tone: "success", amountLabel: "Awaiting payment" }
+    );
+  });
 
   revalidateOrderViews(orderId);
   return { ok: true };
@@ -147,12 +155,14 @@ export async function requestProofChangesCore(
     detail: asJson({ proofId, comment }),
   });
 
-  const label = await orderLabel(service, orderId);
-  await notifyJulian(
-    `Changes requested, ${label}`,
-    `The customer requested changes on order ${label}:\n\n"${comment.trim()}"`,
-    { orderId, kicker: "Changes requested", tone: "warn" }
-  );
+  inBackground("changes requested notice", async () => {
+    const label = await orderLabel(service, orderId);
+    await notifyJulian(
+      `Changes requested, ${label}`,
+      `The customer requested changes on order ${label}:\n\n"${comment.trim()}"`,
+      { orderId, kicker: "Changes requested", tone: "warn" }
+    );
+  });
 
   revalidateOrderViews(orderId);
   return { ok: true };

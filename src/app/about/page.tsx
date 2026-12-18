@@ -201,8 +201,8 @@ function WhatWeDo() {
             current home on Alexander Street.
           </p>
           <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
-            Our goal is to be the type of business we would want to buy from
-            customers, and to be the bosses we always wanted as employees.
+            Our goal is to be the kind of business we&apos;d want to buy from
+            as customers, and the bosses we always wanted as employees.
           </p>
           <p className="mt-4 text-[14px] leading-relaxed text-dream-ink-soft sm:text-[16px]">
             We started Dreamhouse to build something that was ours, and every

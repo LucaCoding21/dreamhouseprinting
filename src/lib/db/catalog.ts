@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { correctSearchTokens, searchStem, searchTokens } from "@/lib/searchTypos";
 import { getProfile, isStaff } from "@/lib/auth";
@@ -55,14 +56,31 @@ async function priced(rows: ProductRow[]): Promise<PricedProductRow[]> {
   return (await withPricing(withCosts)).map((r) => ({ ...r, wholesale_cost: null, pricing_rules: {} }));
 }
 
-export async function getCategories(): Promise<CategoryRow[]> {
+/** Cached per request: one page can ask several times (tiles, sidebar, search). */
+export const getCategories = cache(async (): Promise<CategoryRow[]> => {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from("categories")
     .select("*")
     .order("display_order", { ascending: true });
   return data ?? [];
-}
+});
+
+/**
+ * Ids of categories that have at least one live product, as its category or
+ * subcategory. The shop sidebar, chips and nav menu hide subcategories that
+ * aren't in here, so the catalog doesn't advertise empty shelves.
+ */
+export const getStockedCategoryIds = cache(async (): Promise<Set<string>> => {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.from("products").select("category_id, subcategory_id").eq("is_active", true);
+  const ids = new Set<string>();
+  for (const p of data ?? []) {
+    if (p.category_id) ids.add(p.category_id);
+    if (p.subcategory_id) ids.add(p.subcategory_id);
+  }
+  return ids;
+});
 
 /** Major categories (tiles + sidebar headers), in display order. */
 export async function getMajorCategories(): Promise<CategoryRow[]> {
@@ -236,18 +254,19 @@ export async function getFeaturedByCategory(): Promise<{ category: CategoryRow; 
 }
 
 export async function getCategoryBySlug(slug: string): Promise<CategoryRow | null> {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.from("categories").select("*").eq("slug", slug).maybeSingle();
-  return data ?? null;
+  // From the per-request category list, not another round trip: the shop page
+  // asks for it from generateMetadata, the grid and the product filter.
+  return (await getCategories()).find((c) => c.slug === slug) ?? null;
 }
 
-export async function getProductById(id: string): Promise<PricedProductRow | null> {
+/** Cached per request: the product page and its generateMetadata both ask. */
+export const getProductById = cache(async (id: string): Promise<PricedProductRow | null> => {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.from("products").select(PUBLIC_COLUMNS).eq("id", id).maybeSingle();
   if (!data) return null;
   const [product] = await priced([data as unknown as ProductRow]);
   return product;
-}
+});
 
 export async function getActiveDecorationMethods(): Promise<DecorationMethodRow[]> {
   const supabase = await createSupabaseServerClient();

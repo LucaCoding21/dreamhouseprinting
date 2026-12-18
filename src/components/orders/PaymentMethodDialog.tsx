@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +47,7 @@ export function PaymentMethodDialog({
   /** Open directly on the transfer instructions (e.g. "View transfer details"). */
   initialStep?: PaymentDialogStep;
 }) {
+  const router = useRouter();
   const [step, setStep] = useState<PaymentDialogStep>(initialStep);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +72,9 @@ export function PaymentMethodDialog({
         return;
       }
       setError(r.error ?? "Could not start card checkout. Please try again.");
+      // The page may be stale (paid in another tab, total changed): pull the
+      // real order in, which takes this dialog down if it is paid.
+      router.refresh();
     });
   }
 
@@ -79,6 +84,7 @@ export function PaymentMethodDialog({
       const r = await reportEtransfer();
       if (r.error) {
         setError(r.error);
+        router.refresh();
         return;
       }
       setStep("sent");

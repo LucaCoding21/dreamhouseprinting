@@ -556,6 +556,10 @@ export const DesignCanvas = forwardRef<
         redrawPrintRect();
         c.requestRenderAll();
         onGarmentLoaded?.();
+      }).catch(() => {
+        // No garment photo: still report in, so saved art loads and nothing
+        // waits on this side forever.
+        if (canvasRef.current && seq === garmentSeqRef.current) onGarmentLoaded?.();
       });
     },
     setPrintAreas(areas) {
@@ -822,9 +826,14 @@ export const DesignCanvas = forwardRef<
       // Scale the export to a real output size. The on-screen canvas is small
       // (a few hundred px), so a fixed 2x came out visibly low res in the admin
       // and on proofs. Target ~1600px on the long edge, never below 2x.
+      // JPEG at 0.92: the mockup is a garment photo, which PNG stored at
+      // ~1.2MB; this is ~4x smaller and looks the same. Mockups are pictures
+      // of the shirt, never print files (those come from the original upload).
+      // The canvas background is white, so nothing turns black.
       const long = Math.max(canvas.getWidth(), canvas.getHeight(), 1);
       return canvas.toDataURL({
-        format: "png",
+        format: "jpeg",
+        quality: 0.92,
         multiplier: Math.min(6, Math.max(2, 1600 / long)),
         filter: (o) => !isGuide(o as fabric.FabricObject) && !o.excludeFromExport,
       });

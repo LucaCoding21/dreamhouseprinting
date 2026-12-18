@@ -5,28 +5,49 @@ import { requirePermission } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { PRICING_RECIPE_SETTINGS_KEY, mergePricingRecipe, type PricingRecipe } from "@/lib/pricing/recipe";
 import { PRICING_RECIPE_TAG, getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
+import { priceImpact, priceMove, recipeLimitProblem, type PriceImpact } from "@/lib/pricing/priceGuards";
 import type { Json } from "@/lib/db/types";
 
-/** Save Julian's numbers. Every product's price follows from them straight away. */
-export async function updatePricingRecipeAction(input: PricingRecipe): Promise<{ ok?: boolean; error?: string }> {
+/**
+ * Save Julian's numbers. Every product's price follows from them straight away.
+ * A save that moves prices a lot comes back with `confirm` (before and after)
+ * and is only written once it is sent again with `confirmed`.
+ */
+export async function updatePricingRecipeAction(
+  input: PricingRecipe,
+  opts: { confirmed?: boolean } = {},
+): Promise<{ ok?: boolean; error?: string; confirm?: PriceImpact }> {
   await requirePermission("products.manage");
+  const limit = recipeLimitProblem(input);
+  if (limit) return { error: limit };
   const service = requireSupabaseServiceClient();
   const recipe = mergePricingRecipe(input);
 
-  // Clearing a decoration's numbers must not leave something in the shop that
-  // nobody can be quoted for.
-  const { data: live, error: liveError } = await service
+  const { data: products, error: readError } = await service
     .from("products")
-    .select("name, wholesale_cost, pricing_rules, allowed_decoration_method_ids")
-    .eq("is_active", true);
-  if (liveError) return { error: liveError.message };
+    .select("name, is_active, wholesale_cost, pricing_rules, allowed_decoration_method_ids");
+  if (readError) return { error: readError.message };
   const before = await getPricingContext();
   const after = { ...before, recipe };
-  const stranded = (live ?? []).filter((p) => pricingForProduct(p, before) && !pricingForProduct(p, after));
+
+  // Clearing a decoration's numbers must not leave something in the shop that
+  // nobody can be quoted for.
+  const stranded = (products ?? []).filter(
+    (p) => p.is_active && pricingForProduct(p, before) && !pricingForProduct(p, after),
+  );
   if (stranded.length > 0) {
     const names = stranded.slice(0, 3).map((p) => p.name).join(", ");
     const more = stranded.length > 3 ? ` and ${stranded.length - 3} more` : "";
     return { error: `This would leave live products with no price: ${names}${more}. Hide them first.` };
+  }
+
+  if (!opts.confirmed) {
+    const impact = priceImpact(
+      (products ?? []).map((p) =>
+        priceMove(p.name, p, pricingForProduct(p, before), pricingForProduct(p, after), true),
+      ),
+    );
+    if (impact) return { confirm: impact };
   }
 
   const { error } = await service

@@ -98,6 +98,15 @@ export function shopToday(): string {
   return shopDateOf(new Date());
 }
 
+/** Calendar days from today (shop time) to a YYYY-MM-DD date. Negative = past. */
+export function daysUntil(iso: string): number {
+  const utc = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((utc(iso) - utc(shopToday())) / 86400000);
+}
+
 /** `iso` plus n business days (weekends skipped). Day 0 is `iso` itself. */
 export function addBusinessDaysIso(iso: string, n: number): string {
   const [y, m, d] = iso.split("-").map(Number);

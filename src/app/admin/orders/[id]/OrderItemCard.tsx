@@ -129,9 +129,12 @@ export function OrderItemCard({
   // 2026-08-13), plus any custom sizes on the line. Zero-qty columns still
   // drop out of the saved size_quantities, so an untouched column costs
   // nothing; only custom sizes need an explicit X to remove.
+  // A catalog product offers its own run instead (a tote is just "One Size").
+  const baseSizes = product?.sizes?.length ? product.sizes : SIZE_ORDER;
+  const baseUpper = baseSizes.map((s) => s.toUpperCase());
   const displaySizes = [
-    ...SIZE_ORDER,
-    ...item.sizes.map(([s]) => s).filter((s) => !SIZE_ORDER.includes(s.toUpperCase())),
+    ...baseSizes,
+    ...item.sizes.map(([s]) => s).filter((s) => !baseUpper.includes(s.toUpperCase())),
   ].sort((a, b) => sizeRank(a) - sizeRank(b));
   const qtyOf = (s: string) => item.sizes.find(([k]) => k.toUpperCase() === s.toUpperCase())?.[1] ?? 0;
 
@@ -313,7 +316,7 @@ export function OrderItemCard({
                       href={latestProof.image}
                       target="_blank"
                       rel="noopener"
-                      className="text-sm text-dream-purple hover:underline"
+                      className="inline-block text-sm text-dream-purple hover:underline max-sm:-my-2 max-sm:py-2"
                     >
                       View proof
                     </a>
@@ -552,14 +555,14 @@ export function OrderItemCard({
                         value={q === 0 ? "" : q}
                         placeholder="0"
                         disabled={!can.edit}
-                        onChange={(e) => setSizeQty(s, Math.max(0, Number(e.target.value) || 0))}
+                        onChange={(e) => setSizeQty(s, Math.max(0, Math.floor(Number(e.target.value)) || 0))}
                         className="h-9 px-0.5 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       />
                       {/* Standard sizes are permanent columns (a zero simply
                           doesn't save); only custom sizes get an X. The padding
                           plus negative margin on phones grows the tap area
                           without moving the glyph. */}
-                      {can.edit && !SIZE_ORDER.includes(s.toUpperCase()) && (
+                      {can.edit && !baseUpper.includes(s.toUpperCase()) && (
                         <div className="mt-1 flex justify-center">
                           <button
                             type="button"

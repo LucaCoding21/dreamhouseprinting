@@ -68,6 +68,14 @@ export function LineArtwork({ design }: { design: DesignRow | undefined }) {
   /** Render a text piece to a transparent PNG blob via an offscreen Fabric canvas. */
   async function renderTextPng(piece: Piece): Promise<Blob> {
     if (typeof document !== "undefined" && document.fonts?.ready) {
+      // Designer fonts are not preloaded (lib/fonts.ts), so ask for this
+      // piece's face first or the canvas would draw it in the fallback font.
+      const t = piece.object as { fontFamily?: unknown; fontWeight?: unknown; fontStyle?: unknown };
+      if (typeof t.fontFamily === "string" && t.fontFamily && document.fonts.load) {
+        const style = typeof t.fontStyle === "string" ? t.fontStyle : "normal";
+        const weight = typeof t.fontWeight === "string" || typeof t.fontWeight === "number" ? t.fontWeight : 400;
+        await document.fonts.load(`${style} ${weight} 40px ${t.fontFamily}`).catch(() => undefined);
+      }
       await document.fonts.ready;
     }
     const fabric = await import("fabric");

@@ -10,6 +10,7 @@ import { DraftProofs } from "./DraftProofs";
 import { ProofPanel } from "./ProofPanel";
 import { InvoicePanel } from "./InvoicePanel";
 import { BalanceDueBanner } from "./BalanceDueBanner";
+import { PaymentChooserProvider } from "./PaymentChooser";
 import type { OrderViewPrint, OrderViewProps } from "./types";
 
 /**
@@ -19,7 +20,17 @@ import type { OrderViewPrint, OrderViewProps } from "./types";
  * spacing, the portal keeps its exact `space-y-6` rhythm. Actions are passed
  * in already bound to the order/token by the route.
  */
-export function OrderView({ order, lineItems, proofs, activity, stageDates, actions, etransfer, readyBy }: OrderViewProps) {
+export function OrderView({
+  order,
+  lineItems,
+  proofs,
+  activity,
+  stageDates,
+  actions,
+  etransfer,
+  readyBy,
+  pickupAddress,
+}: OrderViewProps) {
   const pricing = order.pricing;
   // Always the LIVE total, admin pricing edits show (and charge) immediately;
   // the stamped invoice_amount is only a fallback for legacy rows.
@@ -44,15 +55,6 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
   const firstStage = statusStageIndex(order.status) === 0;
   const draftProofs = firstStage ? proofs.filter((p) => p.status === "pending") : [];
 
-  // Is a proof currently awaiting the customer's decision? Then ProofPanel's
-  // "Approve & pay" is the payment prompt and the banner stays out of the way.
-  const proofAwaitingDecision =
-    proofSet.length > 0 &&
-    proofSet[0].status !== "approved" &&
-    proofSet[0].status !== "changes_requested" &&
-    // A first-stage draft proof asks nothing of the customer yet.
-    !firstStage;
-
   // Once the set is approved the panel has nothing left to ask, and the proofs
   // themselves now sit on the lines they belong to, so it comes down. A
   // pending proof only asks for a decision while the order is at proof_ready:
@@ -62,6 +64,10 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
     proofSet.length > 0 &&
     proofSet[0].status !== "approved" &&
     (proofSet[0].status !== "pending" || order.status === "proof_ready");
+
+  // Is ProofPanel asking for a decision right now? Then its "Approve & pay" is
+  // the payment prompt and the banner stays out of the way.
+  const proofAwaitingDecision = showProofPanel && proofSet[0].status === "pending";
 
   // Every approved proof, per-line and legacy order-level alike, in one
   // "Approved proofs" strip under the items. Before any proof is approved the
@@ -95,17 +101,16 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
   ) : undefined;
 
   return (
-    <>
+    <PaymentChooserProvider
+      payable={payable}
+      amountDue={amountDue}
+      orderNumber={order.order_number}
+      etransfer={etransfer}
+      payNow={actions.payNow}
+      reportEtransfer={actions.reportEtransfer}
+    >
       {/* Money first when it's owed and nothing else is asking for it. */}
-      {showBalanceDue && (
-        <BalanceDueBanner
-          amountDue={amountDue}
-          orderNumber={order.order_number}
-          etransfer={etransfer}
-          payNow={actions.payNow}
-          reportEtransfer={actions.reportEtransfer}
-        />
-      )}
+      {showBalanceDue && <BalanceDueBanner amountDue={amountDue} payNow={actions.payNow} />}
 
       {/* Where it is, the status hero, on top. */}
       <OrderTracker
@@ -123,11 +128,8 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
           onApprove={actions.approveProof}
           onRequestChanges={actions.requestChanges}
           onPayNow={actions.payNow}
-          onReportEtransfer={actions.reportEtransfer}
           payOnApprove={!order.paid_at && amountDue > 0}
           amountDue={amountDue}
-          orderNumber={order.order_number}
-          etransfer={etransfer}
         />
       )}
 
@@ -172,8 +174,10 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
                           />
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
+                          {/* The price drops under the name when a phone is too
+                              narrow for both, instead of the name breaking mid-word. */}
+                          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                            <div className="min-w-[8rem] flex-1">
                               <div className="break-words font-display text-[16px] font-bold leading-snug text-dream-ink">
                                 {li.product_name}
                               </div>
@@ -277,6 +281,33 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
                   <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-dream-ink">{order.customerNote}</p>
                 </div>
               )}
+
+              {order.delivery && (
+                <div className="mt-5 border-t border-dream-line pt-4">
+                  <p className="text-sm font-semibold text-dream-muted">
+                    {order.delivery.method === "pickup" ? "Pickup at" : "Shipping to"}
+                  </p>
+                  {order.delivery.method === "pickup" ? (
+                    <p className="mt-1.5 whitespace-pre-line break-words text-sm text-dream-ink">{pickupAddress ?? "Our shop"}</p>
+                  ) : (
+                    <>
+                      <address className="mt-1.5 text-sm not-italic text-dream-ink">
+                        {order.delivery.lines.map((l, i) => (
+                          <span key={i} className="block break-words">
+                            {l}
+                          </span>
+                        ))}
+                      </address>
+                      {order.delivery.tracking && (
+                        <p className="mt-2 break-all text-sm text-dream-ink">
+                          <span className="text-dream-muted">Tracking </span>
+                          <span className="select-all font-semibold">{order.delivery.tracking}</span>
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* The money, set apart on its own tinted panel so it reads as the
@@ -351,10 +382,7 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
                       paidAt={order.paid_at}
                       paymentMethod={order.payment_method}
                       etransferReportedAt={order.etransfer_reported_at}
-                      orderNumber={order.order_number}
-                      etransfer={etransfer}
                       payNow={actions.payNow}
-                      reportEtransfer={actions.reportEtransfer}
                     />
                   </div>
                 )
@@ -402,7 +430,7 @@ export function OrderView({ order, lineItems, proofs, activity, stageDates, acti
           Contact us
         </Link>
       </p>
-    </>
+    </PaymentChooserProvider>
   );
 }
 

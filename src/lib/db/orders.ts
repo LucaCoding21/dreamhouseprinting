@@ -5,8 +5,8 @@ import type { OrderRow, LineItemRow, DesignRow, ProofRow } from "@/lib/db/rows";
 
 /** Customer order reads (RLS scopes to the logged-in user / their org). */
 
-// Explicit column list, kept in lockstep with migration 0014's GRANT SELECT on
-// public.orders to `authenticated`. The staff-only columns (internal_notes,
+// Explicit column list, kept in lockstep with the GRANT SELECT on public.orders
+// to `authenticated` (0014, plus 0015's e-transfer and 0017's turnaround columns). The staff-only columns (internal_notes,
 // production_notes, hold_note, sales_rep) are NOT granted to the authenticated
 // role, so `select("*")` would fail with a permission error here, select only
 // the customer-safe columns. Service-client reads (admin) keep full access.
@@ -15,7 +15,8 @@ const CUSTOMER_ORDER_COLUMNS =
   "pricing, official_mockups, customer_notes, due_date, shipping_address, " +
   "billing_address, shipping_method, fulfillment_method, shipping_tracking, " +
   "guest_email, public_token, stripe_checkout_session_id, invoice_sent_at, " +
-  "invoice_amount, paid_at, created_at, updated_at";
+  "invoice_amount, paid_at, payment_method, etransfer_reported_at, turnaround, " +
+  "production_clock_at, created_at, updated_at";
 
 export async function getMyOrders(): Promise<OrderRow[]> {
   const supabase = await createSupabaseServerClient();

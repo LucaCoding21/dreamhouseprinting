@@ -56,10 +56,17 @@ export function useApprovalState(detail: Detail) {
 
   const { pendingProofs, proofLines, missingProofLines, allLinesCovered } = useMemo(() => {
     const pending = detail.proofs.filter((p) => p.status === "pending");
+    // Colour first: two colourways of one garment share a name, and a phone
+    // select cuts the label off before the end.
     const lines = detail.lineItems.map((li, i) => {
-      const colour = (li.colour ?? {}) as { name?: string };
-      const name = li.product_name?.trim() || `Item ${i + 1}`;
-      return { id: li.id, name, label: [name, colour.name].filter(Boolean).join(", ") };
+      const colour = ((li.colour ?? {}) as { name?: string }).name?.trim();
+      const product = li.product_name?.trim() || `Item ${i + 1}`;
+      const qty = Object.values((li.size_quantities ?? {}) as Record<string, number>).reduce(
+        (a, b) => a + (Number(b) > 0 ? Number(b) : 0),
+        0,
+      );
+      const name = colour ? `${colour} ${product}` : product;
+      return { id: li.id, name, label: qty > 0 ? `${name} (${qty})` : name };
     });
     // A one-line order also accepts an order-level (unassigned) proof: uploads
     // are pinned to the only line now, but older rows predate that.
@@ -135,11 +142,18 @@ export function SendForApprovalPanel({ detail, who }: { detail: Detail; who: str
   if (!panelVisible) return null;
 
   const total = ((order.pricing ?? {}) as { total?: number }).total ?? 0;
+  // A walk-in can have no email at all: the order still opens for approval,
+  // and Julian shares the link himself.
+  const hasEmail = !!(order.guest_email || detail.customer?.email);
 
   function send() {
     run(
       () => sendForApprovalAction(order.id, { silent, message }),
-      silent ? "Order updated, no email sent" : alreadySent ? "Sent to the customer again" : "Sent to customer for approval",
+      silent || !hasEmail
+        ? "Order updated, no email sent"
+        : alreadySent
+          ? "Sent to the customer again"
+          : "Sent to customer for approval",
       () => {
         setMessage("");
         setSilent(false);
@@ -169,12 +183,16 @@ export function SendForApprovalPanel({ detail, who }: { detail: Detail; who: str
         )}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Checkbox
-            id="send-silent"
-            checked={silent}
-            onChange={(e) => setSilent(e.target.checked)}
-            label="Don't email the customer, I'll send them the link"
-          />
+          {hasEmail ? (
+            <Checkbox
+              id="send-silent"
+              checked={silent}
+              onChange={(e) => setSilent(e.target.checked)}
+              label="Don't email the customer, I'll send them the link"
+            />
+          ) : (
+            <p className="text-sm text-dream-muted">No email on this order. Copy the order link to share it.</p>
+          )}
           <Button variant="primary" size="lg" loading={pending} onClick={send} className="w-full sm:w-auto sm:min-w-48">
             {silent ? "Send without email" : alreadySent ? "Send again" : "Send for approval"}
           </Button>

@@ -2,30 +2,14 @@
 
 import Image from "next/image";
 import { formatCAD } from "@/lib/money";
-import { formatInches } from "@/lib/design/printArea";
+import { spotLabel } from "./spotLabel";
 import { LINE_PRODUCTION_META } from "@/lib/lineProduction";
 import { LinePosition } from "./LinePosition";
 import { openInNewTab, fileKind } from "./ProofLightbox";
 import { PdfGlyph, PdfThumb } from "@/components/orders/PdfThumb";
 import { itemQty, type ItemState, type OrderProduct } from "./shared";
-import type { DecorationSpot } from "../actions";
 import type { DesignRow, ProofRow } from "@/lib/db/rows";
 import { customerCanSeeProof } from "@/lib/orders/proofVisibility";
-
-/**
- * One print spot as a single readable clause: "Front center · Screen print ·
- * 12″ × 10″ · 2 col". Empty parts drop out, so a spot that is only half filled
- * in still reads cleanly instead of showing a row of orphan separators.
- */
-function spotLabel(sp: DecorationSpot): string {
-  const w = parseFloat(sp.widthIn);
-  const h = parseFloat(sp.heightIn);
-  const size = w > 0 && h > 0 ? formatInches(w, h) : "";
-  const colours = sp.colours.trim();
-  return [sp.location.trim() || "Print", sp.type.trim(), size, colours ? `${colours} col` : ""]
-    .filter(Boolean)
-    .join(", ");
-}
 
 /** Text colour per production-status tone. */
 const TONE: Record<string, string> = {

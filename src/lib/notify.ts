@@ -9,6 +9,8 @@ import { PAYABLE_ORDER_STATUSES } from "@/lib/orderStatus";
 import { EMAIL_CONFIG, interpolate, escapeHtml, bodyToParagraphs, renderOrderEmailHtml } from "@/lib/email/orderEmail";
 import { resolveReadyBy } from "@/lib/orders/turnaroundServer";
 import { readyBySentence } from "@/lib/orders/turnaround";
+import { STATUS_EMAIL_TEMPLATE } from "@/lib/orders/statusEmail";
+import { mergeBusinessSettings, pickupAddress as businessPickupAddress } from "@/lib/businessSettings";
 
 /**
  * Transactional order notifications (PRD §10.1). The SAME status change that
@@ -23,15 +25,25 @@ import { readyBySentence } from "@/lib/orders/turnaround";
  * template edits in the admin.
  */
 
-const STATUS_TEMPLATE: Partial<Record<OrderStatus, string>> = {
-  submitted: "order_confirmation",
-  proof_ready: "proof_ready",
-  changes_requested: "changes_requested",
-  in_production: "in_production",
-  approved: "in_production",
-  shipped: "shipped",
-  ready_for_pickup: "ready_for_pickup",
+const STATUS_TEMPLATE = STATUS_EMAIL_TEMPLATE;
+
+/**
+ * Seeded template bodies that read wrong, swapped for the current copy at send
+ * time until Julian edits the template himself (the seed lives in an applied
+ * migration, so the stored row can't be fixed from code). Guests have no login,
+ * so the proof email must not tell them to log in.
+ */
+const OUTDATED_BODIES: Record<string, { was: string; now: string }> = {
+  proof_ready: {
+    was: "Hi {{customerName}}, your proof for {{orderNumber}} is ready to review. Log in to approve it or request changes.",
+    now: "Hi {{customerName}}, your proof for {{orderNumber}} is ready to review. Open your order to approve it or ask for changes.",
+  },
 };
+
+function currentBody(templateKey: string, body: string): string {
+  const fix = OUTDATED_BODIES[templateKey];
+  return fix && body.trim() === fix.was ? fix.now : body;
+}
 
 interface Template {
   subject: string;
@@ -43,6 +55,37 @@ function resendClient(): { resend: Resend; from: string } | null {
   const from = process.env.RESEND_FROM_EMAIL;
   if (!apiKey || !from) return null;
   return { resend: new Resend(apiKey), from };
+}
+
+// Resend allows 2 requests a second; sends start at least this far apart.
+const SEND_GAP_MS = 550;
+let sendSlot: Promise<void> = Promise.resolve();
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function nextSendSlot(): Promise<void> {
+  const mine = sendSlot;
+  sendSlot = mine.then(() => sleep(SEND_GAP_MS));
+  return mine;
+}
+
+type EmailPayload = Parameters<Resend["emails"]["send"]>[0];
+
+/**
+ * Send one email. Resend reports failures in `{ error }` instead of throwing,
+ * so a rate-limited send is retried once and any other error is logged.
+ */
+async function deliver(resend: Resend, label: string, payload: EmailPayload): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    await nextSendSlot();
+    const { error } = await resend.emails.send(payload);
+    if (!error) return;
+    if (attempt === 1 && (error.name === "rate_limit_exceeded" || error.statusCode === 429)) {
+      await sleep(1200);
+      continue;
+    }
+    console.error(`[notify] ${label} failed`, error);
+    return;
+  }
 }
 
 /**
@@ -112,12 +155,17 @@ export async function sendOrderEmail(
     .eq("key", "email_templates")
     .maybeSingle();
   const templates = (setting?.value ?? {}) as unknown as Record<string, Template>;
-  const tpl = templates[templateKey];
-  if (!tpl) return;
+  const stored = templates[templateKey];
+  if (!stored) return;
+  const tpl = { ...stored, body: currentBody(templateKey, stored.body) };
 
-  const { data: shipSetting } = await service.from("settings").select("value").eq("key", "shipping").maybeSingle();
+  const [{ data: shipSetting }, { data: businessSetting }] = await Promise.all([
+    service.from("settings").select("value").eq("key", "shipping").maybeSingle(),
+    service.from("settings").select("value").eq("key", "business").maybeSingle(),
+  ]);
   const pickupLocation =
     ((shipSetting?.value ?? {}) as unknown as { pickupLocation?: string }).pickupLocation ?? "the shop";
+  const pickupAddress = businessPickupAddress(mergeBusinessSettings(businessSetting?.value)) ?? "";
 
   const orderLink = await publicOrderUrl(order.public_token);
   const pricing = (order.pricing ?? {}) as { total?: number };
@@ -131,6 +179,7 @@ export async function sendOrderEmail(
     customerName: name ?? "there",
     trackingLine: order.shipping_tracking ? `Track it: ${order.shipping_tracking}` : "",
     pickupLocation,
+    pickupAddress,
     orderLink,
     totalDue: formatCAD(pricing.total ?? 0),
     ...extraVars,
@@ -152,7 +201,14 @@ export async function sendOrderEmail(
   // The ready date rides along on the emails where the customer is wondering
   // "when", unless Julian already placed {{readyBy}} in the template himself.
   const appendReady = !!readyBy && READY_BY_TEMPLATES.has(templateKey) && !tpl.body.includes("{{readyBy}}");
-  const bodyText = interpolate(tpl.body, vars) + (appendReady ? `\n\n${readyBy}` : "");
+  // The pickup email says where to come, the shop's address from Settings,
+  // unless the template already places it.
+  const appendPickup =
+    templateKey === "ready_for_pickup" && !!pickupAddress && !tpl.body.includes("{{pickupAddress}}");
+  const bodyText =
+    interpolate(tpl.body, vars) +
+    (appendReady ? `\n\n${readyBy}` : "") +
+    (appendPickup ? `\n\nPick up at:\n${pickupAddress}` : "");
 
   // Customer-visible comments Julian added, included with the invoice email so
   // the thread the customer sees on their order page also reaches their inbox.
@@ -168,7 +224,7 @@ export async function sendOrderEmail(
   const notesText = customerNotes.length ? `\n\nNotes from us:\n${customerNotes.map((t) => `- ${t}`).join("\n")}` : "";
 
   try {
-    await mail.resend.emails.send({
+    await deliver(mail.resend, "order email", {
       from: mail.from,
       to: email,
       subject: heading,
@@ -236,7 +292,7 @@ export async function sendOrderCommentEmail(orderId: string, comment: string): P
   const bodyText = `Hi ${recipient.name ?? "there"}, we just added a note to your order. Here it is below, and you can always see the latest on your order page.`;
 
   try {
-    await mail.resend.emails.send({
+    await deliver(mail.resend, "order comment email", {
       from: mail.from,
       to: recipient.email,
       subject: heading,
@@ -313,7 +369,7 @@ Resume your design: ${resumeUrl}
 - Dreamhouse Printing`;
 
   try {
-    await mail.resend.emails.send({
+    await deliver(mail.resend, "design-saved email", {
       from: mail.from,
       to: opts.to,
       subject: `Your ${opts.productName} design is saved`,
@@ -468,7 +524,7 @@ export async function notifyJulian(subject: string, text: string, opts: StaffNot
   }
 
   try {
-    await mail.resend.emails.send({
+    await deliver(mail.resend, "staff email", {
       from: mail.from,
       to: [to, ...cc],
       subject,

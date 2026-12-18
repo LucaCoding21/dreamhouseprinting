@@ -22,6 +22,9 @@ export interface ArtworkSection {
   id: string;
   title: string;
   subtitle: string | null;
+  /** One line per print spot: location, method, size, colours. */
+  specs?: string[];
+  notes?: { label: string; text: string }[];
   colourHex: string | null;
   tiles: ArtworkTile[];
 }
@@ -84,6 +87,22 @@ export function ArtworkSheet({
                   />
                 )}
               </div>
+
+              {(section.specs?.length || section.notes?.length) ? (
+                <div className="mb-5 space-y-1 text-sm">
+                  {section.specs?.map((s, i) => (
+                    <p key={`spec-${i}`} className="font-semibold">
+                      {s}
+                    </p>
+                  ))}
+                  {section.notes?.map((n) => (
+                    <p key={n.label} className="whitespace-pre-wrap break-words">
+                      <span className="text-dream-muted">{n.label} notes: </span>
+                      {n.text}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
 
               {section.tiles.length === 0 ? (
                 <p className="text-sm text-dream-muted">No artwork on this line.</p>

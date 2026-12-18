@@ -1,11 +1,14 @@
 import React from "react";
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import IntentLink from "@/components/IntentLink";
 import {
   getCategories,
   getMajorCategories,
   getActiveProducts,
   getCategoryBySlug,
+  getStockedCategoryIds,
 } from "@/lib/db/catalog";
 import type { CategoryRow } from "@/lib/db/rows";
 import { ShopSidebar } from "@/components/storefront/ShopSidebar";
@@ -16,11 +19,12 @@ import {
   ShopQtyProvider,
   ShopQtyControl,
 } from "@/components/storefront/ShopQuantity";
-import { byShopPrice } from "@/lib/pricing/quote";
+import { byShopPrice, SHOP_REFERENCE_QTY } from "@/lib/pricing/quote";
 import { cn } from "@/lib/cn";
+import { pageMetadata } from "@/lib/seo";
 
 /** Price sorts compare the cards at their default quantity (ShopQuantity). */
-const SORT_QTY = 25;
+const SORT_QTY = SHOP_REFERENCE_QTY;
 
 interface ShopSearchParams {
   category?: string;
@@ -34,6 +38,31 @@ interface ShopSearchParams {
 /** The nav's Best Sellers link. */
 const BEST_SELLERS = "best-sellers";
 
+const SHOP_DESCRIPTION =
+  "Custom shirts, hoodies, hats and totes, printed and embroidered in Vancouver. Pick a blank, add your art, see your price and approve a free proof.";
+
+/**
+ * Each category is its own canonical page (it's what people search for:
+ * "custom hoodies Vancouver"). Search results and sorts point back at their
+ * category or /shop, and search pages stay out of the index.
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<ShopSearchParams>;
+}): Promise<Metadata> {
+  const { category, search } = await searchParams;
+  const cat = category ? await getCategoryBySlug(category) : null;
+  const meta = cat
+    ? pageMetadata({
+        title: `Custom ${cat.name} | Dreamhouse Printing`,
+        description: `Custom ${cat.name.toLowerCase()}, printed and embroidered in Vancouver. Pick a blank, add your art, see your price and approve a free proof.`,
+        path: `/shop?category=${encodeURIComponent(cat.slug)}`,
+      })
+    : pageMetadata({ title: "Shop Custom Apparel | Dreamhouse Printing", description: SHOP_DESCRIPTION, path: "/shop" });
+  return search ? { ...meta, robots: { index: false, follow: true } } : meta;
+}
+
 export default async function ShopPage({
   searchParams,
 }: {
@@ -43,10 +72,16 @@ export default async function ShopPage({
   const bestSellers = collection === BEST_SELLERS;
   const filtered = Boolean(category || search || brand || bestSellers);
 
-  const [categories, majors] = await Promise.all([
+  const [allCategories, majors, stocked] = await Promise.all([
     getCategories(),
     getMajorCategories(),
+    getStockedCategoryIds(),
   ]);
+  // Subcategories with nothing live in them stay hidden (unless it's the one
+  // being viewed), so the sidebar and chips don't advertise empty shelves.
+  const categories = allCategories.filter(
+    (c) => !c.parent_id || stocked.has(c.id) || c.slug === category,
+  );
 
   // The major category in play: either selected directly, or the parent of a
   // selected subcategory. Its tile/chip stays lit while a child is picked, and
@@ -413,7 +448,7 @@ function Chip({
   subtle?: boolean;
 }) {
   return (
-    <Link
+    <IntentLink
       scroll={false}
       href={href}
       aria-current={active ? "page" : undefined}
@@ -441,7 +476,7 @@ function Chip({
       )}
     >
       {label}
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -499,7 +534,7 @@ function Tile({
   // with the label centred in the full height.
   const bare = slug === "all";
   return (
-    <Link
+    <IntentLink
       scroll={false}
       href={href}
       aria-current={current ? "page" : undefined}
@@ -527,7 +562,7 @@ function Tile({
         </span>
         <TileScribble active={active} />
       </span>
-    </Link>
+    </IntentLink>
   );
 }
 

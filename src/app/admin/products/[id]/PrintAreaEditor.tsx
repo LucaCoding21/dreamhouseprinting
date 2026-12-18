@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useCallback, useImperativeHandle, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
@@ -102,8 +102,24 @@ export function PrintAreaEditor({
   // of that view's photo, never the initial 1 or another view's number.
   const [aspects, setAspects] = useState<Partial<Record<View, number>>>({});
   const aspectFor = (v: View) => aspects[v] ?? null;
+  // Views whose photo failed to load at all: typing inches stays allowed there.
+  const [broken, setBroken] = useState<Partial<Record<View, true>>>({});
 
   const img = imageForView(colours, view);
+  // Inches can't resize a box until the photo's shape is known.
+  const measuring = !!img && !aspectFor(view) && !broken[view];
+
+  // Read the photo's shape from the element too: a photo that finished loading
+  // before hydration never fires onLoad, which left every box the wrong shape.
+  const measureImg = useCallback(
+    (el: HTMLImageElement | null) => {
+      if (!el || !el.complete || !el.naturalWidth || !el.naturalHeight) return;
+      const ratio = el.naturalWidth / el.naturalHeight;
+      setImgAspect(ratio);
+      setAspects((s) => (s[view] === ratio ? s : { ...s, [view]: ratio }));
+    },
+    [view],
+  );
   const visibleIdx = areas.map((a, i) => ({ a, i })).filter(({ a }) => a.view === view);
 
   function clamp(n: number, min: number, max: number) {
@@ -124,15 +140,36 @@ export function PrintAreaEditor({
   }
 
   function addArea() {
+    const first = areas.find((a) => a.view === view);
+    const aspect = aspectFor(view);
     const defaultName =
-      view === "front" ? (areas.some((a) => a.view === "front") ? "Left chest" : "Front center") : view === "back" ? "Full back" : "Sleeve";
+      view === "front" ? (first ? "Left chest" : "Front center") : view === "back" ? (first ? "Upper back" : "Full back") : "Sleeve";
     // Sleeves are a small zone; fronts/backs get the standard platen. The
     // default box is snapped to the inch aspect immediately so a brand-new
     // area is born consistent instead of ~10% off.
-    const fresh: EditorArea =
+    let fresh: EditorArea =
       view === "sleeve"
         ? { name: defaultName, view, position: { x: 0.4, y: 0.26, width: 0.18, height: 0.15 }, maxWidthIn: 4, maxHeightIn: 3.5, sizeLimits: [] }
         : { name: defaultName, view, position: { x: 0.35, y: 0.28, width: 0.3, height: 0.34 }, maxWidthIn: 11, maxHeightIn: 14, sizeLimits: [] };
+    if (view !== "sleeve" && first && aspect) {
+      // A second zone on a side is a small 4 x 4 one (a left chest), drawn at
+      // the first zone's scale in its top corner, not a copy stacked on it.
+      const ref = snapToInches(first).position;
+      const perIn = ref.height / (first.maxHeightIn || 14);
+      const height = Math.min(1, 4 * perIn);
+      const width = Math.min(1, height / aspect);
+      fresh = {
+        ...fresh,
+        maxWidthIn: 4,
+        maxHeightIn: 4,
+        position: {
+          x: clamp(ref.x + ref.width - width, 0, 1 - width),
+          y: clamp(ref.y, 0, 1 - height),
+          width,
+          height,
+        },
+      };
+    }
     setAreas((prev) => [...prev, snapToInches(fresh)]);
     setSelected(areas.length);
   }
@@ -304,7 +341,7 @@ export function PrintAreaEditor({
           </button>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={addArea}>
+          <Button variant="secondary" size="sm" onClick={addArea} disabled={measuring}>
             + Add area
           </Button>
         </div>
@@ -340,26 +377,21 @@ export function PrintAreaEditor({
           <div
             ref={containerRef}
             className="relative mx-auto w-full max-w-[420px] select-none"
-            style={{ aspectRatio: img ? imgAspect : 1 }}
+            style={{ aspectRatio: img ? (aspectFor(view) ?? imgAspect) : 1 }}
           >
             {img ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 key={`${view}:${img}`}
+                ref={measureImg}
                 src={ssLargeImage(img)}
                 alt={view}
                 onError={(e) => {
                   // Large variant missing for this colour: show the stored medium photo.
                   if (e.currentTarget.src !== img) e.currentTarget.src = img;
+                  else setBroken((b) => ({ ...b, [view]: true }));
                 }}
-                onLoad={(e) => {
-                  const el = e.currentTarget;
-                  if (el.naturalWidth && el.naturalHeight) {
-                    const ratio = el.naturalWidth / el.naturalHeight;
-                    setImgAspect(ratio);
-                    setAspects((s) => ({ ...s, [view]: ratio }));
-                  }
-                }}
+                onLoad={(e) => measureImg(e.currentTarget)}
                 className="pointer-events-none h-full w-full object-contain"
                 draggable={false}
               />
@@ -468,11 +500,11 @@ export function PrintAreaEditor({
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-xs text-dream-muted">
                     Max width (in)
-                    <InchInput value={a.maxWidthIn} onChange={(n) => setInch(i, "w", n)} />
+                    <InchInput value={a.maxWidthIn} disabled={measuring} onChange={(n) => setInch(i, "w", n)} />
                   </label>
                   <label className="text-xs text-dream-muted">
                     Max height (in)
-                    <InchInput value={a.maxHeightIn} onChange={(n) => setInch(i, "h", n)} />
+                    <InchInput value={a.maxHeightIn} disabled={measuring} onChange={(n) => setInch(i, "h", n)} />
                   </label>
                 </div>
 
@@ -612,24 +644,24 @@ function LockIcon({ locked, className }: { locked: boolean; className?: string }
  * mid-edit. Syncs from the external number only while unfocused (e.g. when a
  * drag changes the size). Blank/invalid entries don't propagate.
  */
-function InchInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+function InchInput({ value, disabled, onChange }: { value: number; disabled?: boolean; onChange: (n: number) => void }) {
   const [draft, setDraft] = useState(() => (value ? String(value) : ""));
-  const focused = useRef(false);
-
-  useEffect(() => {
-    if (!focused.current) setDraft(value ? String(value) : "");
-  }, [value]);
+  const [focused, setFocused] = useState(false);
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    if (!focused) setDraft(value ? String(value) : "");
+  }
 
   return (
     <Input
       type="text"
       inputMode="decimal"
       value={draft}
-      onFocus={() => {
-        focused.current = true;
-      }}
+      disabled={disabled}
+      onFocus={() => setFocused(true)}
       onBlur={() => {
-        focused.current = false;
+        setFocused(false);
         setDraft(value ? String(value) : "");
       }}
       onChange={(e) => {

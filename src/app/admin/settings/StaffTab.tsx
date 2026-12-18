@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/cn";
 import type { StaffPermission } from "@/lib/auth";
+import { PERMISSION_LABELS, PERMISSION_NEEDS } from "@/components/admin/adminNav";
 import { addStaffAction, removeStaffAction, updateStaffAction } from "./staffActions";
 
 export interface StaffRow {
@@ -23,19 +24,21 @@ export interface StaffRow {
 }
 
 /** In the order Julian would think about them. */
-const PERMISSIONS: [StaffPermission, string][] = [
-  ["orders.view", "See orders"],
-  ["orders.edit", "Edit orders"],
-  ["orders.pricing", "Change order prices"],
-  ["proofs.manage", "Proofs"],
-  ["production.manage", "Production"],
-  ["products.manage", "Products and pricing"],
-  ["customers.view", "See customers"],
-  ["customers.edit", "Edit customers"],
-  ["reports.view", "Reports"],
-  ["settings.manage", "Settings"],
-  ["staff.manage", "Staff"],
-];
+const PERMISSIONS: [StaffPermission, string][] = (
+  [
+    "orders.view",
+    "orders.edit",
+    "orders.pricing",
+    "proofs.manage",
+    "production.manage",
+    "products.manage",
+    "customers.view",
+    "customers.edit",
+    "reports.view",
+    "settings.manage",
+    "staff.manage",
+  ] as StaffPermission[]
+).map((p) => [p, PERMISSION_LABELS[p]]);
 
 interface Draft {
   id: string | null;
@@ -46,6 +49,11 @@ interface Draft {
   permissions: StaffPermission[];
 }
 
+/** What a set of permissions really grants: each one plus what it needs. */
+const withNeeds = (perms: StaffPermission[]) => [
+  ...new Set(perms.flatMap((p) => (PERMISSION_NEEDS[p] ? [p, PERMISSION_NEEDS[p]!] : [p]))),
+];
+
 const blank: Draft = { id: null, email: "", name: "", password: "", full: false, permissions: ["orders.view", "orders.edit"] };
 
 export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | null }) {
@@ -54,14 +62,24 @@ export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | nu
   const [pending, start] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<StaffRow | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  // The list changes the moment a save lands; the server copy replaces it
+  // when the refresh arrives.
+  const [rows, setRows] = useState(staff);
+  const [fromServer, setFromServer] = useState(staff);
+  if (staff !== fromServer) {
+    setFromServer(staff);
+    setRows(staff);
+  }
 
-  const run = (work: () => Promise<{ error?: string }>, done: string) =>
+  const run = (work: () => Promise<{ error?: string; id?: string }>, done: string, apply: (id?: string) => void) =>
     start(async () => {
       const res = await work();
       if (res.error) {
         toast({ title: "Not saved", description: res.error, variant: "error" });
         return;
       }
+      apply(res.id);
       toast({ title: done, variant: "success" });
       setDraft(null);
       setRemoving(null);
@@ -70,22 +88,37 @@ export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | nu
 
   function save() {
     if (!draft) return;
-    const input = { role: draft.full ? ("staff_admin" as const) : ("staff" as const), permissions: draft.permissions };
+    const role = draft.full ? ("staff_admin" as const) : ("staff" as const);
+    const input = { role, permissions: draft.permissions };
+    const row = (id: string): StaffRow => ({
+      id,
+      name: draft.name || null,
+      email: draft.email || null,
+      role,
+      permissions: role === "staff_admin" ? [] : draft.permissions,
+    });
     run(
       () =>
         draft.id
           ? updateStaffAction(draft.id, input)
           : addStaffAction({ ...input, email: draft.email, name: draft.name, password: draft.password }),
       draft.id ? "Saved" : "Staff added",
+      (id) => {
+        if (draft.id) setRows((list) => list.map((s) => (s.id === draft.id ? row(s.id) : s)));
+        else if (id) setRows((list) => [...list.filter((s) => s.id !== id), row(id)]);
+      },
     );
   }
 
-  const toggle = (p: StaffPermission) =>
-    draft &&
-    setDraft({
-      ...draft,
-      permissions: draft.permissions.includes(p) ? draft.permissions.filter((x) => x !== p) : [...draft.permissions, p],
-    });
+  /** Ticking a permission ticks what it needs; unticking one unticks what needs it. */
+  const toggle = (p: StaffPermission) => {
+    if (!draft) return;
+    const on = draft.permissions.includes(p);
+    const next = on
+      ? draft.permissions.filter((x) => x !== p && PERMISSION_NEEDS[x] !== p)
+      : withNeeds([...draft.permissions, p]);
+    setDraft({ ...draft, permissions: next });
+  };
 
   return (
     <div className="space-y-4">
@@ -103,7 +136,7 @@ export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | nu
             </TR>
           </THead>
           <TBody>
-            {staff.map((s) => (
+            {rows.map((s) => (
               <TR key={s.id}>
                 <TD>
                   <span className="font-medium text-dream-ink">{s.name || "-"}</span>
@@ -132,7 +165,7 @@ export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | nu
                         name: s.name ?? "",
                         password: "",
                         full: s.role === "staff_admin",
-                        permissions: s.permissions,
+                        permissions: withNeeds(s.permissions),
                       })
                     }
                   >
@@ -175,13 +208,23 @@ export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | nu
                     htmlFor="staff-password"
                     hint="Not needed if they already have an account."
                   >
-                    <Input
-                      id="staff-password"
-                      type="text"
-                      autoComplete="off"
-                      value={draft.password}
-                      onChange={(e) => setDraft({ ...draft, password: e.target.value })}
-                    />
+                    <div className="relative">
+                      <Input
+                        id="staff-password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={draft.password}
+                        onChange={(e) => setDraft({ ...draft, password: e.target.value })}
+                        className="pr-16"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute inset-y-0 right-2 my-auto h-8 rounded-md px-2 text-xs font-semibold text-dream-purple hover:bg-dream-bg"
+                      >
+                        {showPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
                   </Field>
                 </>
               )}
@@ -240,7 +283,14 @@ export function StaffTab({ staff, meId }: { staff: StaffRow[]; meId: string | nu
             <Button
               variant="danger"
               loading={pending}
-              onClick={() => removing && run(() => removeStaffAction(removing.id), "Removed")}
+              onClick={() =>
+                removing &&
+                run(
+                  () => removeStaffAction(removing.id),
+                  "Removed",
+                  () => setRows((list) => list.filter((s) => s.id !== removing.id)),
+                )
+              }
             >
               Remove
             </Button>

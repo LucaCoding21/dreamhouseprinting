@@ -101,6 +101,10 @@ const STAGE_COPY_SHORT: Record<string, string> = {
   complete: "Enjoy your new gear!",
 };
 
+/** Changes requested shares the proof stage, but the proof is back with us. */
+const CHANGES_TITLE = "Changes requested";
+const CHANGES_COPY = "We're updating your proof.";
+
 function fmtStageDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
 }
@@ -176,10 +180,13 @@ export function OrderTracker({
   const finished = clamped >= last;
   const currentDate = stageDates?.[clamped] ?? null;
   // "Complete" is the rail label; as a headline the customer reads "Delivered".
-  const headline = finished ? (pickup ? "Picked up" : "Delivered") : current.label;
+  const changesRequested = status === "changes_requested";
+  const title = changesRequested ? CHANGES_TITLE : current.label;
+  const headline = finished ? (pickup ? "Picked up" : "Delivered") : title;
   // The stage name is the headline; the date sits above it as a timestamp and
   // the sub-line says what the stage means, so nothing is repeated.
-  const subline = copy(current.key, STAGE_COPY_SHORT);
+  const subline = changesRequested ? CHANGES_COPY : copy(current.key, STAGE_COPY_SHORT);
+  const longCopy = changesRequested ? CHANGES_COPY : copy(current.key, STAGE_COPY);
 
   return (
     <>
@@ -309,12 +316,10 @@ export function OrderTracker({
         <div className="mt-5 flex flex-col gap-4 sm:mt-6 sm:gap-6 lg:flex-row lg:items-center lg:justify-center lg:gap-20">
           <div className="min-w-0">
             <div className="font-display text-[24px] font-extrabold leading-tight text-dream-ink sm:whitespace-nowrap sm:text-[34px]">
-              {current.label}
+              {title}
             </div>
-            {copy(current.key, STAGE_COPY) && (
-              <p className="mt-1.5 text-sm leading-relaxed text-dream-muted lg:whitespace-nowrap">
-                {copy(current.key, STAGE_COPY)}
-              </p>
+            {longCopy && (
+              <p className="mt-1.5 text-sm leading-relaxed text-dream-muted lg:whitespace-nowrap">{longCopy}</p>
             )}
           </div>
 

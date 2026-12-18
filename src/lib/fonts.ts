@@ -31,29 +31,34 @@ export const darumadrop = Darumadrop_One({
   weight: "400",
 });
 export const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
+// Not used by any page right now, so it is declared but never preloaded.
 export const lilitaOne = Lilita_One({
   variable: "--font-lilita",
   subsets: ["latin"],
   weight: "400",
+  preload: false,
 });
 
 // Designer text fonts, self-hosted (next/font) so Fabric can render them on the
 // <canvas>. We keep the full CSS family string (for previews + Fabric) and the
 // bare primary family name (for document.fonts.load, which needs a single face).
-const anton = Anton({ subsets: ["latin"], weight: "400" });
-const bebas = Bebas_Neue({ subsets: ["latin"], weight: "400" });
-const oswald = Oswald({ subsets: ["latin"], weight: "400" });
-const pacifico = Pacifico({ subsets: ["latin"], weight: "400" });
-const bangers = Bangers({ subsets: ["latin"], weight: "400" });
-const marker = Permanent_Marker({ subsets: ["latin"], weight: "400" });
-const graduate = Graduate({ subsets: ["latin"], weight: "400" });
-const teko = Teko({ subsets: ["latin"], weight: "600" });
-const bungee = Bungee({ subsets: ["latin"], weight: "400" });
-const righteous = Righteous({ subsets: ["latin"], weight: "400" });
-const lobster = Lobster({ subsets: ["latin"], weight: "400" });
-const monoton = Monoton({ subsets: ["latin"], weight: "400" });
-const pressStart = Press_Start_2P({ subsets: ["latin"], weight: "400" });
-const fredoka = Fredoka({ subsets: ["latin"], weight: "600" });
+// preload: false keeps their @font-face rules global (the designer and the admin
+// artwork pages draw saved designs with them) without every page downloading
+// 14 font files up front; each loads the first time something uses it.
+const anton = Anton({ subsets: ["latin"], weight: "400", preload: false });
+const bebas = Bebas_Neue({ subsets: ["latin"], weight: "400", preload: false });
+const oswald = Oswald({ subsets: ["latin"], weight: "400", preload: false });
+const pacifico = Pacifico({ subsets: ["latin"], weight: "400", preload: false });
+const bangers = Bangers({ subsets: ["latin"], weight: "400", preload: false });
+const marker = Permanent_Marker({ subsets: ["latin"], weight: "400", preload: false });
+const graduate = Graduate({ subsets: ["latin"], weight: "400", preload: false });
+const teko = Teko({ subsets: ["latin"], weight: "600", preload: false });
+const bungee = Bungee({ subsets: ["latin"], weight: "400", preload: false });
+const righteous = Righteous({ subsets: ["latin"], weight: "400", preload: false });
+const lobster = Lobster({ subsets: ["latin"], weight: "400", preload: false });
+const monoton = Monoton({ subsets: ["latin"], weight: "400", preload: false });
+const pressStart = Press_Start_2P({ subsets: ["latin"], weight: "400", preload: false });
+const fredoka = Fredoka({ subsets: ["latin"], weight: "600", preload: false });
 
 export interface DesignerFont {
   /** Short human label shown on the picker button. */

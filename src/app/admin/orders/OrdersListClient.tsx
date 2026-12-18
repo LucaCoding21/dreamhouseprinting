@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PRE_APPROVAL_STATUSES } from "@/lib/orders/turnaround";
+import { PRE_APPROVAL_STATUSES, SHOP_TIME_ZONE, daysUntil, fmtReadyDay } from "@/lib/orders/turnaround";
 import { MockupThumb } from "@/components/orders/MockupThumb";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -30,6 +30,8 @@ interface Row {
   salesRep: string | null;
   customerName: string | null;
   customerEmail: string | null;
+  customerPhone: string | null;
+  city: string | null;
   pieces: number;
   total: number;
   mockups: string[];
@@ -42,11 +44,11 @@ function paymentMeta(r: Row): { label: string; variant: "success" | "warn" | "in
     return { label: r.paymentMethod === "etransfer" ? "Paid by e-transfer" : "Paid", variant: "success" };
   }
   if (r.etransferReportedAt) {
-    const short = new Date(r.etransferReportedAt).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+    const short = new Date(r.etransferReportedAt).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: SHOP_TIME_ZONE });
     return { label: `E-transfer sent ${short}`, variant: "warn" };
   }
   if (r.invoiceSentAt) {
-    const short = new Date(r.invoiceSentAt).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+    const short = new Date(r.invoiceSentAt).toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: SHOP_TIME_ZONE });
     return { label: `Invoiced ${short}`, variant: "warn" };
   }
   return { label: "Unpaid", variant: "neutral" };
@@ -77,10 +79,19 @@ const TABS: { key: string; label: string; match: (r: Row) => boolean }[] = [
   { key: "archived", label: "Archived", match: (r) => r.status === "cancelled" },
 ];
 
+function RushTag({ className }: { className?: string }) {
+  return (
+    <span className={cn("shrink-0 rounded-full bg-dream-danger-soft px-1.5 text-[11px] font-bold text-dream-danger", className)}>
+      Rush
+    </span>
+  );
+}
+
 function inHands(due: string | null, status: string): { label: string; urgent: boolean } {
   // Business-day orders get their date when the customer has approved and paid.
   if (!due) return { label: PRE_APPROVAL_STATUSES.has(status) ? "After approval" : "-", urgent: false };
-  const days = Math.ceil((new Date(due).getTime() - Date.now()) / 86400000);
+  // due_date is a calendar date: count days in shop time, never via UTC midnight.
+  const days = daysUntil(due);
   if (days < 0) return { label: `${-days}d overdue`, urgent: true };
   if (days === 0) return { label: "Today", urgent: true };
   return { label: `${days}d left`, urgent: days <= 3 };
@@ -163,9 +174,12 @@ export function OrdersListClient({
   // Search narrows what the active tab shows; the tab counts above stay
   // unfiltered so the numbers keep matching the stat cards.
   const q = query.trim().toLowerCase();
+  // Phone numbers match on digits alone, however they were typed.
+  const qDigits = q.replace(/\D/g, "");
   const matchesQuery = (r: Row) =>
     !q ||
-    [r.orderNumber, r.customerName, r.customerEmail].some((v) => v?.toLowerCase().includes(q));
+    [r.orderNumber, r.customerName, r.customerEmail, r.city].some((v) => v?.toLowerCase().includes(q)) ||
+    (qDigits.length >= 3 && !!r.customerPhone && r.customerPhone.replace(/\D/g, "").includes(qDigits));
 
   const visible = rows
     .filter((r) => TABS.find((t) => t.key === tab)!.match(r) && matchesQuery(r) && matchesFilters(r))
@@ -216,7 +230,7 @@ export function OrdersListClient({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search orders"
+            placeholder="Search name, email, phone"
             aria-label="Search orders"
             className="pl-9"
           />
@@ -322,7 +336,10 @@ export function OrdersListClient({
                         under the customer, payment a small word under the
                         price, so each card is two quiet columns. */}
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-dream-ink">{r.orderNumber ?? "Order"}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-medium text-dream-ink">{r.orderNumber ?? "Order"}</span>
+                        {r.isRush && <RushTag />}
+                      </div>
                       <div className="truncate text-xs text-dream-muted">
                         {r.customerName ?? r.customerEmail ?? "-"}
                       </div>
@@ -367,13 +384,16 @@ export function OrdersListClient({
                   return (
                     <TR key={r.id} className="cursor-pointer" onClick={() => router.push(`/admin/orders/${r.id}`)}>
                       <TD className="whitespace-nowrap">
-                        <div className="font-medium text-dream-ink">{r.dueDate ?? "-"}</div>
+                        <div className="font-medium text-dream-ink">
+                          {r.dueDate ? fmtReadyDay(r.dueDate, { weekday: false }) : "-"}
+                        </div>
                         <div className={cn("text-xs", ih.urgent ? "text-dream-danger" : "text-dream-muted")}>{ih.label}</div>
                       </TD>
                       {/* Same coloured-word treatment as the phone cards, no
                           pills, so the two layouts read as one design. */}
                       <TD className="whitespace-nowrap">
                         <span className={cn("font-medium", TONE[meta?.badge ?? "neutral"])}>{meta?.label ?? r.status}</span>
+                        {r.isRush && <RushTag className="ml-1.5" />}
                       </TD>
                       <TD className="whitespace-nowrap">
                         <span className={cn("font-medium", TONE[pay.variant])}>{pay.label}</span>

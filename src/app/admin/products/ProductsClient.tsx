@@ -314,7 +314,7 @@ export function ProductsClient({
                           <div className="min-w-0">
                             <div className="font-medium text-dream-ink">{p.name}</div>
                             <div className="text-xs text-dream-muted">
-                              {[p.brand, p.ss_part_number ? `#${p.ss_part_number}` : "manual"].filter(Boolean).join(" ")}
+                              {[p.brand, p.ss_style_name ?? p.ss_part_number ?? "manual"].filter(Boolean).join(" ")}
                             </div>
                           </div>
                         </div>

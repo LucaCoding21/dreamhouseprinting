@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { MockupThumb } from "@/components/orders/MockupThumb";
 import type { ReactNode } from "react";
-import { requireStaff, hasPermission } from "@/lib/auth";
+import { requireStaff, hasPermission, type Profile, type StaffPermission } from "@/lib/auth";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { NAV, PERMISSION_LABELS } from "@/components/admin/adminNav";
 import { getAdminOrders, type AdminOrderListItem } from "@/lib/admin/orders";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { formatCAD } from "@/lib/money";
@@ -17,8 +18,18 @@ const CLOSED_STATUSES = ["completed", "cancelled"];
 const ACTIVE_FULFILMENT = ["approved", "in_production", "quality_check", "shipped", "ready_for_pickup"];
 const PRODUCTION_STATUSES = ["approved", "in_production", "quality_check"];
 
+/** Whole days until a due date, counted in the shop's calendar (Vancouver).
+ *  The server runs in UTC, so a date-only value parsed naively read a day off. */
 function daysFromNow(due: string): number {
-  return Math.ceil((new Date(due).getTime() - Date.now()) / 86400000);
+  const ymd = (d: string) => {
+    const [y, m, dd] = d.slice(0, 10).split("-").map(Number);
+    return Date.UTC(y, m - 1, dd);
+  };
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver" }).format(new Date());
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(due)
+    ? due
+    : new Intl.DateTimeFormat("en-CA", { timeZone: "America/Vancouver" }).format(new Date(due));
+  return Math.round((ymd(day) - ymd(today)) / 86400000);
 }
 
 function dueMeta(due: string | null): { label: string; tone: string } | null {
@@ -249,23 +260,31 @@ export default async function AdminDashboardPage({
         .limit(10),
     ]);
 
+  // Queues, the unpaid total and the activity feed are all order data: staff
+  // without "See orders" get none of it (it was read in parallel above, but a
+  // server render never sends it on).
+  const canSeeOrders = hasPermission(profile, "orders.view");
+  const canAddOrders = hasPermission(profile, "orders.edit");
+  const visibleOrders = canSeeOrders ? orders : [];
+  const deniedLabel = denied ? (PERMISSION_LABELS[denied as StaffPermission] ?? "that page") : null;
+
   const inStatus = (statuses: string[], o: AdminOrderListItem) => statuses.includes(o.order.status);
 
   // --- Action queues (the morning to-do view) ---
-  const needsProof = orders.filter((o) => inStatus(["submitted", "in_review"], o));
-  const awaitingApproval = orders.filter((o) => o.order.status === "proof_ready");
-  const changesRequested = orders.filter((o) => o.order.status === "changes_requested");
+  const needsProof = visibleOrders.filter((o) => inStatus(["submitted", "in_review"], o));
+  const awaitingApproval = visibleOrders.filter((o) => o.order.status === "proof_ready");
+  const changesRequested = visibleOrders.filter((o) => o.order.status === "changes_requested");
   // Customer clicked "I've sent the e-transfer": Julian checks the bank and
   // confirms on the order. Its own queue, since the ball is in HIS court
   // (unlike Awaiting payment, where the customer still has to act).
-  const etransferVerify = orders.filter(
+  const etransferVerify = visibleOrders.filter(
     (o) => o.order.etransfer_reported_at && !o.order.paid_at && o.order.status !== "cancelled"
   );
   // Approve-and-pay: approved-or-beyond unpaid orders are payable self-serve
   // from the customer's order page, one queue, whether or not a payment-link
   // email (invoice) also went out. Reported e-transfers live in their own
   // queue above, not here.
-  const awaitingPayment = orders.filter(
+  const awaitingPayment = visibleOrders.filter(
     (o) =>
       (inStatus(ACTIVE_FULFILMENT, o) || o.order.invoice_sent_at) &&
       !o.order.paid_at &&
@@ -273,8 +292,8 @@ export default async function AdminDashboardPage({
       o.order.payment_status === "unpaid" &&
       o.order.status !== "cancelled"
   );
-  const inProduction = orders.filter((o) => inStatus(PRODUCTION_STATUSES, o));
-  const dueSoon = orders
+  const inProduction = visibleOrders.filter((o) => inStatus(PRODUCTION_STATUSES, o));
+  const dueSoon = visibleOrders
     .filter(
       (o) =>
         o.order.due_date &&
@@ -294,7 +313,7 @@ export default async function AdminDashboardPage({
   ];
 
   // Outstanding balance: orders not paid in full and not cancelled.
-  const outstanding = orders
+  const outstanding = visibleOrders
     .filter((o) => o.order.payment_status !== "paid_in_full" && o.order.status !== "cancelled")
     .reduce((sum, o) => sum + o.total, 0);
 
@@ -346,8 +365,8 @@ export default async function AdminDashboardPage({
   }
 
   // --- Recent activity (latest 10), with order_number resolved by id ---
-  const activity = (activityRows ?? []) as OrderActivityRow[];
-  const orderNumberById = new Map(orders.map((o) => [o.order.id, o.order.order_number]));
+  const activity = canSeeOrders ? ((activityRows ?? []) as OrderActivityRow[]) : [];
+  const orderNumberById = new Map(visibleOrders.map((o) => [o.order.id, o.order.order_number]));
 
   const canViewReports = hasPermission(profile, "reports.view");
 
@@ -369,28 +388,34 @@ export default async function AdminDashboardPage({
         )}
         {/* Same button as the orders page header, so a phone order can be
             keyed in straight from the morning dashboard. */}
-        <Link
-          href="/admin/orders/new"
-          className="inline-flex h-10 items-center justify-center rounded-lg bg-dream-purple px-4 font-display text-sm font-medium text-white transition-colors hover:bg-dream-purple-dark"
-        >
-          New order
-        </Link>
+        {canAddOrders && (
+          <Link
+            href="/admin/orders/new"
+            className="inline-flex h-10 items-center justify-center rounded-lg bg-dream-purple px-4 font-display text-sm font-medium text-white transition-colors hover:bg-dream-purple-dark"
+          >
+            New order
+          </Link>
+        )}
       </AdminHeader>
 
       <div className="space-y-8 px-4 py-6 sm:px-8">
-        {denied && (
+        {deniedLabel && (
           <div className="rounded-lg bg-dream-warn-soft px-4 py-3 text-sm text-dream-warn">
-            You don&apos;t have permission to access <strong>{denied}</strong>.
+            You don&apos;t have access to <strong>{deniedLabel}</strong>. Ask the owner if you need it.
           </div>
         )}
 
         <p className="text-dream-muted">
-          Welcome back, {profile.name || "team"}. Here&apos;s what needs your attention today.
+          Welcome back, {profile.name || "team"}.
+          {canSeeOrders && <> Here&apos;s what needs your attention today.</>}
         </p>
+
+        {!canSeeOrders && <NoOrdersAccess profile={profile} />}
 
         {/* Unpaid balance, a read-only summary stat, plain text (no box) so
             it's clearly a figure, not a clickable chip. Sits above the chips.
             Label on top, amount under it, at every width. */}
+        {canSeeOrders && (
         <div
           className="flex flex-col"
           title="Total value of orders that haven't been paid in full yet (excludes cancelled orders)."
@@ -398,6 +423,7 @@ export default async function AdminDashboardPage({
           <span className="text-sm font-medium text-dream-purple">Unpaid balance</span>
           <span className="font-display text-3xl font-bold tabular-nums tracking-normal text-dream-ink">{formatCAD(outstanding)}</span>
         </div>
+        )}
 
         {/* Top strip: clickable count chips. Most anchor to their queue card
             below; Needs proof jumps straight to the orders page's Creating
@@ -437,16 +463,19 @@ export default async function AdminDashboardPage({
         )}
 
         {/* Queue cards */}
-        <div className="grid gap-4 lg:grid-cols-2">
-          {queues.map((q) => (
-            <QueueCard key={q.key} queue={q} />
-          ))}
-        </div>
+        {canSeeOrders && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {queues.map((q) => (
+              <QueueCard key={q.key} queue={q} />
+            ))}
+          </div>
+        )}
 
         {/* Quote requests (gated by quotes.manage) */}
         {canManageQuotes && <QuoteRequests quotes={quoteItems} />}
 
         {/* Recent activity feed */}
+        {canSeeOrders && (
         <section>
           <h2 className="mb-3 font-display text-lg font-bold text-dream-ink">Recent activity</h2>
           {activity.length === 0 ? (
@@ -495,7 +524,33 @@ export default async function AdminDashboardPage({
             </ul>
           )}
         </section>
+        )}
       </div>
     </div>
+  );
+}
+
+/** For staff who can't see orders: what they can open instead, and who to ask. */
+function NoOrdersAccess({ profile }: { profile: Profile }) {
+  const links = NAV.filter((i) => i.perm && hasPermission(profile, i.perm));
+  return (
+    <section className="rounded-xl border border-dream-line bg-dream-surface p-5">
+      <h2 className="font-display text-lg font-bold text-dream-ink">Orders are hidden for you</h2>
+      <p className="mt-1 text-sm text-dream-muted">Ask the owner to give you &ldquo;See orders&rdquo; if you need them.</p>
+      {links.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {links.map(({ href, label, Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-dream-line bg-white px-4 text-sm font-medium text-dream-ink transition-colors hover:border-dream-purple"
+            >
+              <Icon className="h-4 w-4 text-dream-muted" />
+              {label}
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

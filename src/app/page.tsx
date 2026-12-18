@@ -1,3 +1,4 @@
+import Link from "next/link";
 import BehindTheScenes from "@/components/BehindTheScenes";
 import BrandStrip from "@/components/BrandStrip";
 import HeroImage from "@/components/HeroImage";
@@ -9,10 +10,20 @@ import SiteNav from "@/components/SiteNav";
 import PriceMatchBanner from "@/components/PriceMatchBanner";
 import SlowScrollLink from "@/components/SlowScrollLink";
 import Testimonials from "@/components/Testimonials";
-import { priceTags } from "@/lib/pricing";
-import { getQuickQuotePricing } from "@/lib/pricing/recipeServer";
+import type { Metadata } from "next";
+import { getQuickQuotePricing, getShopCategoryFacts } from "@/lib/pricing/recipeServer";
+import { pageMetadata } from "@/lib/seo";
 
 const SITE_URL = "https://www.dreamhouseprinting.com";
+
+export const metadata: Metadata = pageMetadata({
+  title: "Custom Screen Printing & Embroidery in Vancouver | Dreamhouse",
+  description:
+    "Vancouver screen printing and embroidery for custom t-shirts, hoodies, hats and team apparel. See your price instantly and approve a free proof before we print.",
+  path: "/",
+  image: "/dreamhouse-printing-vancouver.webp",
+  imageAlt: "Dreamhouse Printing home page showing custom screen printed t-shirt, hat, sweatshirt, and tote bag",
+});
 
 const LOCAL_BUSINESS_LD = {
   "@context": "https://schema.org",
@@ -55,7 +66,7 @@ const LOCAL_BUSINESS_LD = {
 };
 
 export default async function Home() {
-  const quickQuotePricing = await getQuickQuotePricing();
+  const [quickQuotePricing, categoryFacts] = await Promise.all([getQuickQuotePricing(), getShopCategoryFacts()]);
   return (
     <main className="min-h-screen bg-dream-cream">
       <script
@@ -77,7 +88,7 @@ export default async function Home() {
               We do quality custom Screen printing and Embroidery right here in Vancouver.
             </h1>
             <p className="home-hero-sub mt-4 max-w-xl text-[16px] leading-relaxed text-dream-ink-soft mx-auto lg:mt-8 lg:mx-0 lg:text-[17px]">
-              Premium custom apparel for Vancouver businesses, teams, and brands. Upload your design, get a quote in minutes. Thanks for coming by!
+              Premium custom apparel for Vancouver businesses, teams, and brands. Upload your design and see your price instantly. Thanks for coming by!
             </p>
             <div className="home-hero-actions mt-10 flex flex-wrap items-center justify-center gap-4 lg:justify-start">
               {/* Mobile/tablet: single primary CTA pointing at the instant
@@ -89,12 +100,20 @@ export default async function Home() {
               >
                 Get a quick quote
               </a>
-              <a
+              {/* Phones: the designer path as a quiet second option, so the
+                  shop is one tap away without competing with the quote. */}
+              <Link
+                href="/shop"
+                className="basis-full text-center font-display text-[14px] font-semibold text-dream-purple underline decoration-dream-purple/40 underline-offset-4 lg:hidden"
+              >
+                or shop and design online
+              </Link>
+              <Link
                 href="/shop"
                 className="rough-pill rough-pill-filled rough-pill-lean hidden items-center justify-center px-8 py-4 font-display text-base font-bold text-white transition-transform hover:-translate-y-0.5 lg:inline-flex min-[1273px]:px-12 min-[1273px]:py-6 min-[1273px]:text-xl"
               >
                 Start designing
-              </a>
+              </Link>
               <a
                 href="#quick-quote"
                 className="rough-pill rough-pill-outline rough-pill-lean hidden items-center justify-center px-8 py-4 font-display text-base font-bold text-dream-purple transition-transform hover:-translate-y-0.5 lg:inline-flex min-[1273px]:px-12 min-[1273px]:py-6 min-[1273px]:text-xl"
@@ -138,7 +157,14 @@ export default async function Home() {
       </section>
 
       <BrandStrip />
-      <ShopByCategories prices={priceTags(quickQuotePricing)} />
+      <ShopByCategories
+        prices={{
+          shirts: categoryFacts.shirts.tag,
+          hoodies: categoryFacts.hoodies.tag,
+          hats: categoryFacts.hats.tag,
+          bags: categoryFacts.bags.tag,
+        }}
+      />
       <HowItWorks />
       <QuoteCard pricing={quickQuotePricing} />
       <BehindTheScenes />

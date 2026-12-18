@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission, getProfile } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { sendOrderStatusEmail } from "@/lib/notify";
+import { inBackground } from "@/lib/background";
 import { roundCents } from "@/lib/money";
 import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
 import { loadStandardWindow, placementTurnaround, syncProductionClock, writeTurnaround } from "@/lib/orders/turnaroundServer";
@@ -108,15 +109,16 @@ export async function createManualOrderAction(
   const name = input.customer?.name?.trim() ?? "";
   const email = input.customer?.email?.trim() ?? "";
   if (!name) return { error: "Add the customer's name." };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return { error: "Add a valid customer email, it's where the order updates go." };
+  // Optional (a walk-in may leave only a phone number); no email = no emails.
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return { error: "That customer email doesn't look right." };
   }
   const contactName = input.address.name?.trim() || name;
   const contactPhone = input.address.phone?.trim() || input.customer?.phone?.trim() || "";
   const company = input.address.company?.trim() || input.customer?.company?.trim() || null;
 
   let customerId: string | null = null;
-  let guestEmail: string | null = email;
+  let guestEmail: string | null = email || null;
   if (input.customerId) {
     const { data: customer } = await service
       .from("profiles")
@@ -128,7 +130,7 @@ export async function createManualOrderAction(
     // On an account order guest_email is only a per-order notification
     // override, so it stays null unless staff typed a different address
     // (same rule as updateOrderDetailsAction on the detail page).
-    guestEmail = email.toLowerCase() === (customer.email ?? "").trim().toLowerCase() ? null : email;
+    guestEmail = !email || email.toLowerCase() === (customer.email ?? "").trim().toLowerCase() ? null : email;
   }
 
   // ---- Items --------------------------------------------------------------
@@ -338,12 +340,8 @@ export async function createManualOrderAction(
 
   // Optional, and off by default: a phone order is usually confirmed on the
   // phone. Never fail the created order over mail.
-  if (input.sendConfirmation) {
-    try {
-      await sendOrderStatusEmail(order.id, "submitted");
-    } catch (e) {
-      console.error("[admin] manual order confirmation email failed", e);
-    }
+  if (input.sendConfirmation && (email || customerId)) {
+    inBackground("manual order confirmation", () => sendOrderStatusEmail(order.id, "submitted"));
   }
 
   revalidatePath("/admin/orders");

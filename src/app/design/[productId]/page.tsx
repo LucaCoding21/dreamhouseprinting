@@ -1,5 +1,9 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { preload } from "react-dom";
+import SiteNav from "@/components/SiteNav";
+import SiteFooter from "@/components/SiteFooter";
+import { ssLargeImage } from "@/lib/ss/images";
 import { getProductForDesign } from "@/lib/db/catalog";
 import { getUser } from "@/lib/auth";
 import { getGuestToken } from "@/lib/guest";
@@ -99,6 +103,37 @@ export default async function DesignPage({
     );
   }
 
+  // Julian can't buy the blank right now, so don't let anyone spend ten minutes
+  // on a design that can't be ordered. checkout refuses it too.
+  if (product.stock_status === "out_of_stock") {
+    return (
+      <div className="flex min-h-dvh flex-col bg-dream-paper text-dream-ink">
+        <SiteNav />
+        <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-20 text-center">
+          <h1 className="font-display text-2xl font-extrabold sm:text-3xl">{product.name} is out of stock</h1>
+          <p className="mt-3 max-w-md text-dream-muted">
+            Our supplier has run out for now. Pick a similar style, or get a quick quote and we&rsquo;ll find one.
+          </p>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/shop"
+              className="rough-pill rough-pill-filled inline-flex items-center justify-center px-8 py-3.5 font-display text-base font-bold text-white transition-transform hover:-translate-y-0.5"
+            >
+              Shop other styles
+            </Link>
+            <Link
+              href="/#quick-quote"
+              className="rough-pill rough-pill-outline inline-flex items-center justify-center px-8 py-3.5 font-display text-base font-bold text-dream-purple transition-transform hover:-translate-y-0.5"
+            >
+              Get a quick quote
+            </Link>
+          </div>
+        </main>
+        <SiteFooter />
+      </div>
+    );
+  }
+
   const user = await getUser();
   const colours = enabledColours(product) as ProductColourJson[];
   const allSizes = (product.sizes ?? []) as unknown as (ProductSizeJson & { enabled?: boolean })[];
@@ -116,6 +151,19 @@ export default async function DesignPage({
     // The shop-wide ready window, so the review screen promises what the order page will.
     loadStandardWindow(requireSupabaseServiceClient()),
   ]);
+
+  // Start the garment photos with the HTML instead of after the designer's
+  // script loads (the canvas fetches the same large, CORS-mode URLs, so the
+  // browser reuses these). On a phone that was most of the wait.
+  const startColour =
+    colours.find((c) => c.name === (initialDesign?.colourName ?? colour)) ?? colours[0];
+  const views = new Set(printAreas.map((p) => (p.view === "back" ? "back" : /sleeve/.test(p.view) ? null : "front")));
+  for (const url of [
+    views.has("front") ? startColour?.images?.front : null,
+    views.has("back") ? (startColour?.images?.back ?? startColour?.images?.front) : null,
+  ]) {
+    if (url) preload(ssLargeImage(url), { as: "image", crossOrigin: "anonymous", fetchPriority: "high" });
+  }
 
   return (
     <DesignerClient

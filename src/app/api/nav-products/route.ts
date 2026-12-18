@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCategories } from "@/lib/db/catalog";
+import { getCategories, getStockedCategoryIds } from "@/lib/db/catalog";
 
 /**
  * Data for the nav's Products dropdown: the same category tree the /shop
@@ -16,7 +16,7 @@ export type NavMenuCategory = {
 };
 
 export async function GET() {
-  const cats = await getCategories();
+  const [cats, stocked] = await Promise.all([getCategories(), getStockedCategoryIds()]);
   const byOrder = <T extends { display_order: number }>(a: T, b: T) => a.display_order - b.display_order;
 
   const menu: NavMenuCategory[] = cats
@@ -25,8 +25,9 @@ export async function GET() {
     .map((main) => ({
       name: main.name,
       slug: main.slug,
+      // Empty subcategories stay out of the menu until something is in them.
       subs: cats
-        .filter((c) => c.parent_id === main.id)
+        .filter((c) => c.parent_id === main.id && stocked.has(c.id))
         .sort(byOrder)
         .map((s) => ({ name: s.name, slug: s.slug })),
     }));

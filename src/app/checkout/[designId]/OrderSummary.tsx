@@ -70,8 +70,8 @@ export function OrderSummary({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-display text-sm font-bold">{summary.designName}</p>
-          <p className="truncate text-[14px] text-dream-muted">
+          <p className="line-clamp-2 break-words font-display text-sm font-bold">{summary.designName}</p>
+          <p className="line-clamp-2 break-words text-[14px] text-dream-muted">
             {summary.productName}
             {summary.brand ? ` · ${summary.brand}` : ""}
           </p>

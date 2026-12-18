@@ -3,6 +3,7 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { getStripe } from "@/lib/stripe";
 import { sendOrderEmail, notifyJulian } from "@/lib/notify";
+import { inBackground } from "@/lib/background";
 import { publicOrderPath, appOrigin } from "@/lib/orders/publicLink";
 import { formatCAD } from "@/lib/money";
 import { PAYABLE_ORDER_STATUSES } from "@/lib/orderStatus";
@@ -83,7 +84,9 @@ export async function ensureCheckoutSession(
       // refuse to mint a fresh payable session, a new one would double-charge.
       // Surfaced as an "already paid" message; every caller already returns
       // `.error` to the user, and a page refresh now shows the paid state.
-      if (existing.payment_status === "paid") {
+      // A session already recorded as a payment was consumed: staff reopened
+      // the order as unpaid since, so mint a fresh one instead.
+      if (existing.payment_status === "paid" && !(await sessionAlreadyRecorded(service, order.id, existing.id))) {
         await markOrderPaid(service, order.id, existing.id, "reconcile");
         return { alreadyPaid: true, error: "This order is already paid." };
       }
@@ -142,6 +145,41 @@ export async function ensureCheckoutSession(
   }
 }
 
+/** Was this Checkout session already logged as a payment on the order? */
+async function sessionAlreadyRecorded(service: Service, orderId: string, sessionId: string): Promise<boolean> {
+  const { data } = await service
+    .from("order_activity")
+    .select("id")
+    .eq("order_id", orderId)
+    .eq("type", "payment_received")
+    .contains("detail", { sessionId })
+    .limit(1);
+  return !!data?.length;
+}
+
+/**
+ * Reconcile-on-return: Stripe sends the customer back with ?session_id after
+ * paying, and this settles the order if that session paid for it. Runs during
+ * a page render, so it never revalidates. A session already recorded is
+ * skipped: reloading an old success URL after staff set the order back to
+ * unpaid must not re-mark it paid. Returns true when the session paid the
+ * order (here or in a racing webhook), so the caller reloads it.
+ */
+export async function reconcileReturnedSession(service: Service, orderId: string, sessionId: string): Promise<boolean> {
+  const stripe = getStripe();
+  if (!stripe) return false;
+  try {
+    if (await sessionAlreadyRecorded(service, orderId, sessionId)) return false;
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.metadata?.order_id !== orderId || session.payment_status !== "paid") return false;
+    const res = await markOrderPaid(service, orderId, session.id, "reconcile", false);
+    return !!res.ok;
+  } catch {
+    // Stale or unknown session: show the order as it is.
+    return false;
+  }
+}
+
 /**
  * Mark an order paid. Idempotent across the webhook / reconcile-on-return
  * race: the UPDATE is guarded on `paid_at is null`, so only the first caller
@@ -183,15 +221,17 @@ export async function markOrderPaid(
 
   const pricing = (updated.pricing ?? {}) as { total?: number };
   const label = updated.order_number ?? orderId;
-  await sendOrderEmail(orderId, "payment_received");
-  if (source !== "manual") {
-    const via = method === "etransfer" ? "by Interac e-Transfer" : "via Stripe";
-    await notifyJulian(
-      `Payment received: ${label}`,
-      `${formatCAD(pricing.total ?? 0)} was paid on order ${label} ${via}. It's ready for production.`,
-      { orderId, kicker: "Payment received", tone: "success", amountLabel: "Amount paid" }
-    );
-  }
+  inBackground("payment emails", async () => {
+    await sendOrderEmail(orderId, "payment_received");
+    if (source !== "manual") {
+      const via = method === "etransfer" ? "by Interac e-Transfer" : "via Stripe";
+      await notifyJulian(
+        `Payment received: ${label}`,
+        `${formatCAD(pricing.total ?? 0)} was paid on order ${label} ${via}. It's ready for production.`,
+        { orderId, kicker: "Payment received", tone: "success", amountLabel: "Amount paid" }
+      );
+    }
+  });
 
   if (revalidate) {
     revalidatePath(`/admin/orders/${orderId}`);
@@ -244,12 +284,14 @@ export async function reportEtransferCore(
 
     const { data: setting } = await service.from("settings").select("value").eq("key", "payments").maybeSingle();
     const payments = mergePaymentSettings(setting?.value);
-    await sendOrderEmail(orderId, "etransfer_reported", { etransferEmail: payments.etransferEmail });
-    await notifyJulian(
-      `E-transfer on the way: ${label}`,
-      `The customer says they sent ${formatCAD(pricing.total ?? 0)} by Interac e-Transfer for order ${label}. Check your bank inbox, then confirm it on the order's Payment card to mark the order paid.`,
-      { orderId, kicker: "E-transfer to verify", tone: "warn", amountLabel: "Amount expected" }
-    );
+    inBackground("e-transfer emails", async () => {
+      await sendOrderEmail(orderId, "etransfer_reported", { etransferEmail: payments.etransferEmail });
+      await notifyJulian(
+        `E-transfer on the way: ${label}`,
+        `The customer says they sent ${formatCAD(pricing.total ?? 0)} by Interac e-Transfer for order ${label}. Check your bank inbox, then confirm it on the order's Payment card to mark the order paid.`,
+        { orderId, kicker: "E-transfer to verify", tone: "warn", amountLabel: "Amount expected" }
+      );
+    });
   }
 
   revalidatePath(`/admin/orders/${orderId}`);

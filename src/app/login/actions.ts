@@ -8,6 +8,8 @@ import { accountHomePath, type RoleOnly } from "@/lib/auth";
 
 export interface AuthState {
   error?: string;
+  /** What was typed, so a failed sign-in doesn't make them type it again. */
+  email?: string;
 }
 
 /** Success flag for the flows that stay on the page (no redirect) after acting. */
@@ -55,11 +57,11 @@ export async function signInAction(_prev: AuthState, formData: FormData): Promis
   const password = String(formData.get("password") ?? "");
   const next = safeNext(formData.get("next"));
 
-  if (!email || !password) return { error: "Enter your email and password." };
+  if (!email || !password) return { error: "Enter your email and password.", email };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return { error: error.message };
+  if (error) return { error: error.message, email };
 
   // Attach any guest orders/designs left under this now-verified email.
   if (data.user?.email) await claimGuestRecords(data.user.id, data.user.email);
