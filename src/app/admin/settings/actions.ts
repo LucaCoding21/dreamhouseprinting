@@ -8,12 +8,14 @@ import { mergeAddonSettings, type AddonSettings } from "@/lib/addonSettings";
 import { mergePaymentSettings, type PaymentSettings } from "@/lib/paymentSettings";
 import { MINIMUM_ORDER_TAG } from "@/lib/orders/minimumServer";
 import { PRICING_RECIPE_TAG } from "@/lib/pricing/recipeServer";
+import { TURNAROUND_TAG } from "@/lib/shopFacts";
 import { mergeBusinessSettings, type BusinessSettings } from "@/lib/businessSettings";
 import {
   mergeTurnaroundSettings,
   TURNAROUND_SETTINGS_KEY,
   type TurnaroundSettings,
 } from "@/lib/pricing/turnaroundSettings";
+import { TEMPLATE_GUIDE, unknownVariables } from "@/lib/email/orderEmail";
 import type { Json, Database } from "@/lib/db/types";
 
 type DecorationMethodUpdate = Database["public"]["Tables"]["decoration_methods"]["Update"];
@@ -64,6 +66,19 @@ export async function updateEmailTemplatesAction(
 ): Promise<{ ok?: boolean; error?: string }> {
   await requirePermission("settings.manage");
   const service = requireSupabaseServiceClient();
+
+  // A misspelt {{variable}} sends blank to the customer. Only the templates
+  // being changed are checked, so an old one can't block an unrelated save.
+  const { data: current } = await service.from("settings").select("value").eq("key", "email_templates").maybeSingle();
+  const stored = (current?.value ?? {}) as EmailTemplateMap;
+  for (const [key, t] of Object.entries(templates)) {
+    if (stored[key]?.subject === t.subject && stored[key]?.body === t.body) continue;
+    const unknown = unknownVariables(`${t.subject}\n${t.body}`, key);
+    if (unknown.length) {
+      const name = TEMPLATE_GUIDE[key]?.title ?? key;
+      return { error: `${name}: ${unknown.map((u) => `{{${u}}}`).join(", ")} isn't a variable this email knows.` };
+    }
+  }
 
   const { error } = await service
     .from("settings")
@@ -142,7 +157,8 @@ export async function updateBusinessSettingsAction(
 export async function updateTurnaroundSettingsAction(
   settings: TurnaroundSettings
 ): Promise<{ ok?: boolean; error?: string }> {
-  await requirePermission("settings.manage");
+  // Edited on the Pricing page, so it takes the same permission.
+  await requirePermission("products.manage");
   const service = requireSupabaseServiceClient();
 
   // Normalize through the merge so a bad row can't break the rush box.
@@ -153,17 +169,18 @@ export async function updateTurnaroundSettingsAction(
   if (error) return { error: error.message };
 
   revalidatePath("/admin/settings");
-  // The window shows on orders and in the designer, rush options in the cart.
-  revalidatePath("/admin/orders", "layout");
-  revalidatePath("/design", "layout");
-  revalidatePath("/cart");
+  // The window shows on orders and in the designer, rush options in the cart,
+  // and the marketing pages quote it (lib/shopFacts.ts).
+  updateTag(TURNAROUND_TAG);
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function updateAddonSettingsAction(
   settings: AddonSettings
 ): Promise<{ ok?: boolean; error?: string }> {
-  await requirePermission("settings.manage");
+  // Edited on the Pricing page, so it takes the same permission.
+  await requirePermission("products.manage");
   const service = requireSupabaseServiceClient();
 
   const clean = mergeAddonSettings(settings);

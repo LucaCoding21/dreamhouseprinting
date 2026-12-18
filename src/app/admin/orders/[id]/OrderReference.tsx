@@ -14,7 +14,7 @@ import { PAYMENT_STATUSES, type OrderStatus, type PaymentStatus } from "@/lib/db
 import { setPaymentStatusAction, sendInvoiceAction, setTrackingAction } from "../actions";
 import { TurnaroundField } from "./TurnaroundField";
 import { EtransferVerify } from "./EtransferVerify";
-import { LBL, SHIP_ON_TRACKING, fmtDay, useOrderAction, type Can, type Detail } from "./shared";
+import { LBL, fmtDay, shipsOnTracking, useOrderAction, type Can, type Detail } from "./shared";
 
 const PRE_APPROVAL = new Set<string>(["draft", "submitted", "in_review", "proof_ready", "changes_requested"]);
 
@@ -57,9 +57,18 @@ export function OrderReference({ detail, can, pieces }: { detail: Detail; can: C
     sendInvoice();
   }
 
+  // The server decides whether the order ships too; the toast reports what it did.
+  const willShip = tracking.trim() !== "" && shipsOnTracking(order);
   function saveTracking() {
-    const willShip = tracking.trim() !== "" && order.fulfillment_method === "ship" && SHIP_ON_TRACKING.has(status);
-    run(() => setTrackingAction(order.id, tracking), willShip ? "Tracking saved, order marked shipped" : "Tracking saved");
+    run(
+      () => setTrackingAction(order.id, tracking),
+      (res) =>
+        res.shipped
+          ? "Tracking saved, order marked shipped"
+          : tracking.trim() && order.fulfillment_method === "ship" && status !== "shipped" && status !== "completed"
+            ? { title: "Tracking saved", description: "Not marked shipped: the order isn't in production yet." }
+            : "Tracking saved",
+    );
   }
 
   return (
@@ -163,6 +172,9 @@ export function OrderReference({ detail, can, pieces }: { detail: Detail; can: C
           <div>
             <div className={cn(LBL, "mb-1")}>Tracking number</div>
             <Input value={tracking} disabled={!can.edit} onChange={(e) => setTracking(e.target.value)} placeholder="e.g. 1Z…" />
+            {can.edit && willShip && tracking !== (order.shipping_tracking ?? "") && (
+              <p className="mt-1 text-xs text-dream-muted">Saving also marks it shipped and emails the customer.</p>
+            )}
           </div>
           {can.edit && (
             <Button

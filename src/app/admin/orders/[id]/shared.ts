@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/use-toast";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { ProductPricing } from "@/lib/pricing/recipe";
-import type { StandardWindow } from "@/lib/orders/turnaround";
+import { SHOP_TIME_ZONE, isIsoDate, type StandardWindow } from "@/lib/orders/turnaround";
 import { uploadProofsAction } from "../actions";
 import type { DecorationSpot } from "../actions";
 import type { LineProductionStatus } from "@/lib/lineProduction";
@@ -31,6 +31,8 @@ export interface OrderProduct {
   colours: ProductColourJson[] | null;
   /** Customer prices, the source for line repricing. Null = no price. */
   pricing: ProductPricing | null;
+  /** The product's own size run (S&S names), e.g. ["One Size"] for a tote. */
+  sizes?: string[];
   /** Print areas with per-garment-size limits, the artist's reference when a
    *  run spans sizes (Youth/XS prints smaller than 3XL). */
   printAreas?: { name: string; sizeLimits: { label: string; maxWidthIn: number; maxHeightIn: number }[] }[];
@@ -102,7 +104,7 @@ export interface ItemState {
   priceCharges: PriceChargeDraft[];
 }
 
-export const SIZE_ORDER = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL"];
+export { SIZE_ORDER, sizeRank } from "./sizeRank";
 
 /** Blank suppliers Julian buys from. Stored as the plain label on the line. */
 export const SUPPLIER_OPTIONS = ["S&S Activewear", "SanMar", "Alphabroder", "Stormtech", "Other"];
@@ -114,21 +116,26 @@ export const PROVINCES = ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", 
 // card read as a form (Julian: "i hate how the labels are bolded").
 export const LBL = "text-xs font-medium text-dream-muted";
 
-export function sizeRank(s: string): number {
-  const i = SIZE_ORDER.indexOf(s.toUpperCase());
-  return i === -1 ? 99 : i;
-}
-
 export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+// Shop time, not the device's: the server render and the browser then agree,
+// and a phone travelling out of province still reads Vancouver days.
 export function fmtWhen(iso: string): string {
-  return new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short", timeZone: SHOP_TIME_ZONE });
 }
 
+/**
+ * A day, from a timestamp or a date-only column (due_date). Date-only strings
+ * parse as UTC midnight, which is the evening before in Vancouver, so they are
+ * formatted in UTC to keep the calendar date they name.
+ */
 export function fmtDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-CA", { dateStyle: "medium" });
+  return new Date(iso).toLocaleDateString("en-CA", {
+    dateStyle: "medium",
+    timeZone: isIsoDate(iso) ? "UTC" : SHOP_TIME_ZONE,
+  });
 }
 
 export function relativeTime(iso: string): string {
@@ -196,10 +203,14 @@ export function nextAction(order: OrderRow): NextActionKind {
   }
 }
 
-/** Statuses where saving a tracking number auto-ships (mirrors setTrackingAction server-side). */
-export const SHIP_ON_TRACKING = new Set<string>([
-  "submitted", "in_review", "proof_ready", "changes_requested", "approved", "in_production", "quality_check",
-]);
+/** Does saving a tracking number also mark it shipped? Mirrors shipsOnTracking in ../actions.ts. */
+export function shipsOnTracking(order: Pick<OrderRow, "status" | "paid_at" | "fulfillment_method">): boolean {
+  if (order.fulfillment_method !== "ship") return false;
+  const s = order.status;
+  return s === "in_production" || s === "quality_check" || (s === "approved" && !!order.paid_at);
+}
+
+type ToastMsg = string | { title: string; description?: string };
 
 /** Shared "run a server action → toast → refresh" helper with its own pending state. */
 export function useOrderAction() {
@@ -207,17 +218,18 @@ export function useOrderAction() {
   const { toast } = useToast();
   const [pending, start] = useTransition();
 
-  function run(
-    fn: () => Promise<{ ok?: boolean; error?: string }>,
-    okMsg: string,
-    after?: () => void,
+  function run<R extends { ok?: boolean; error?: string }>(
+    fn: () => Promise<R>,
+    okMsg: ToastMsg | ((res: R) => ToastMsg),
+    after?: (res: R) => void,
   ) {
     start(async () => {
       const res = await fn();
       if (res.error) toast({ title: "Failed", description: res.error, variant: "error" });
       else {
-        toast({ title: okMsg, variant: "success" });
-        after?.();
+        const msg = typeof okMsg === "function" ? okMsg(res) : okMsg;
+        toast({ ...(typeof msg === "string" ? { title: msg } : msg), variant: "success" });
+        after?.(res);
         router.refresh();
       }
     });

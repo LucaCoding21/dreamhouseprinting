@@ -11,8 +11,8 @@ import { IconZoom, IconCheck } from "@/components/portal/icons";
 import { OrderPanel } from "./OrderPanel";
 import { Lightbox, isPdf } from "./Lightbox";
 import { PdfGlyph, PdfThumb } from "./PdfThumb";
-import { PaymentMethodDialog } from "./PaymentMethodDialog";
-import type { OrderViewProof, OrderViewActions, OrderViewEtransfer } from "./types";
+import { usePaymentChooser } from "./PaymentChooser";
+import type { OrderViewProof, OrderViewActions } from "./types";
 
 /**
  * Customer proof review + approve / request-changes. Shared by the logged-in
@@ -28,23 +28,16 @@ export function ProofPanel({
   onApprove,
   onRequestChanges,
   onPayNow,
-  onReportEtransfer,
   payOnApprove,
   amountDue,
-  orderNumber,
-  etransfer,
 }: {
   proofs: OrderViewProof[];
   onApprove: OrderViewActions["approveProof"];
   onRequestChanges: OrderViewActions["requestChanges"];
   onPayNow: OrderViewActions["payNow"];
-  onReportEtransfer: OrderViewActions["reportEtransfer"];
   /** Approve-and-pay: approving flows straight into payment for amountDue. */
   payOnApprove: boolean;
   amountDue: number;
-  orderNumber: string | null;
-  /** When set, approving opens the card / e-transfer chooser instead of going straight to Stripe. */
-  etransfer: OrderViewEtransfer | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -53,7 +46,8 @@ export function ProofPanel({
   const [error, setError] = useState<string | null>(null);
   // Lightbox: index into `proofs` of the open image, or null when closed.
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
-  const [payDialog, setPayDialog] = useState(false);
+  // Null when e-transfer is off: approving then goes straight to Stripe.
+  const chooser = usePaymentChooser();
 
   // One decision covers the whole set; the primary proof drives status + id.
   const proof = proofs[0];
@@ -72,12 +66,10 @@ export function ProofPanel({
         return;
       }
       if (payOnApprove) {
-        // E-transfer configured: open the card / e-transfer chooser as part of
-        // THIS same click. No router.refresh() here, a concurrent server
-        // refetch races the dialog opening. We refresh when the chooser closes
-        // (see the dialog's onOpenChange) so the approved state shows then.
-        if (etransfer) {
-          setPayDialog(true);
+        // This panel is already gone by now (the approval's response re-renders
+        // the page without it), so the chooser lives in PaymentChooserProvider.
+        if (chooser) {
+          chooser();
           return;
         }
         // Card only: straight into Stripe Checkout. If the session can't be
@@ -95,7 +87,15 @@ export function ProofPanel({
 
   return (
     <OrderPanel
-      title={multiple ? `Your proofs are ready (${proofs.length})` : "Your proof is ready"}
+      title={
+        changesRequested
+          ? multiple
+            ? `Your proofs (${proofs.length})`
+            : "Your proof"
+          : multiple
+            ? `Your proofs are ready (${proofs.length})`
+            : "Your proof is ready"
+      }
       tag={
         <StatusTag
           tone={proof.status === "approved" ? "success" : proof.status === "changes_requested" ? "warn" : "purple"}
@@ -221,7 +221,7 @@ export function ProofPanel({
                 </ul>
                 <p className="mb-3 mt-3 text-sm text-dream-muted">
                   {payOnApprove
-                    ? etransfer
+                    ? chooser
                       ? "Approve, then pay by card or e-Transfer. Then we start printing."
                       : "Approve, then pay by card. Then we start printing."
                     : "Approve and we start printing. Or tell us what to change."}
@@ -288,23 +288,6 @@ export function ProofPanel({
           onClose={() => setZoomIndex(null)}
           onPrev={multiple ? () => setZoomIndex((i) => (i === null ? i : (i - 1 + proofs.length) % proofs.length)) : undefined}
           onNext={multiple ? () => setZoomIndex((i) => (i === null ? i : (i + 1) % proofs.length)) : undefined}
-        />
-      )}
-
-      {etransfer && (
-        <PaymentMethodDialog
-          open={payDialog}
-          onOpenChange={(o) => {
-            setPayDialog(o);
-            // Chooser dismissed after approval, pull the now-approved state in.
-            if (!o) router.refresh();
-          }}
-          amountDue={amountDue}
-          orderNumber={orderNumber}
-          etransfer={etransfer}
-          payNow={onPayNow}
-          reportEtransfer={onReportEtransfer}
-          onReported={() => router.refresh()}
         />
       )}
     </OrderPanel>

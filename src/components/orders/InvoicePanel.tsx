@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { formatCAD } from "@/lib/money";
-import { PaymentMethodDialog, type PaymentDialogStep } from "./PaymentMethodDialog";
-import type { OrderViewActions, OrderViewEtransfer } from "./types";
+import { usePaymentChooser } from "./PaymentChooser";
+import type { OrderViewActions } from "./types";
 
 /**
  * Payment strip. Rendered INSIDE the combined "Payment" box (alongside the cost
@@ -20,26 +19,18 @@ export function InvoicePanel({
   paidAt,
   paymentMethod,
   etransferReportedAt,
-  orderNumber,
-  etransfer,
   payNow,
-  reportEtransfer,
 }: {
   invoiceSentAt: string | null;
   amountDue: number;
   paidAt: string | null;
   paymentMethod: string | null;
   etransferReportedAt: string | null;
-  orderNumber: string | null;
-  etransfer: OrderViewEtransfer | null;
   payNow: OrderViewActions["payNow"];
-  reportEtransfer: OrderViewActions["reportEtransfer"];
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [dialogStep, setDialogStep] = useState<PaymentDialogStep>("choose");
+  const chooser = usePaymentChooser();
 
   const fmtDate = (iso: string) =>
     new Date(iso).toLocaleDateString("en-CA", { year: "numeric", month: "long", day: "numeric" });
@@ -53,11 +44,6 @@ export function InvoicePanel({
       if (r.url) window.location.assign(r.url);
       else setError(r.error ?? "Could not start checkout. Please try again.");
     });
-  }
-
-  function openDialog(step: PaymentDialogStep) {
-    setDialogStep(step);
-    setDialogOpen(true);
   }
 
   return (
@@ -86,10 +72,10 @@ export function InvoicePanel({
               it lands.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              {etransfer && (
+              {chooser && (
                 <button
                   type="button"
-                  onClick={() => openDialog("etransfer")}
+                  onClick={() => chooser("etransfer")}
                   className="rounded-full border border-dream-line bg-white px-4 py-2 font-display text-sm font-bold text-dream-ink transition-colors hover:border-dream-purple hover:text-dream-purple"
                 >
                   View transfer details
@@ -110,7 +96,7 @@ export function InvoicePanel({
             <button
               type="button"
               disabled={pending}
-              onClick={() => (etransfer ? openDialog("choose") : payByCard())}
+              onClick={() => (chooser ? chooser() : payByCard())}
               className="rough-pill rough-pill-filled inline-flex w-full items-center justify-center px-6 py-3 font-display text-sm font-bold text-white transition-transform hover:-translate-y-0.5 disabled:opacity-70"
             >
               {pending ? "Starting checkout…" : `Pay ${formatCAD(amountDue)}`}
@@ -121,20 +107,6 @@ export function InvoicePanel({
           </div>
         )}
         {error && <p className="mt-2 text-sm text-dream-danger">{error}</p>}
-
-      {etransfer && (
-        <PaymentMethodDialog
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          amountDue={amountDue}
-          orderNumber={orderNumber}
-          etransfer={etransfer}
-          payNow={payNow}
-          reportEtransfer={reportEtransfer}
-          onReported={() => router.refresh()}
-          initialStep={dialogStep}
-        />
-      )}
     </div>
   );
 }

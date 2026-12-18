@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/Label";
 import { Field } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
 import { DECORATIONS, DECORATION_LABEL, mergePricingRecipe, type PricingRecipe } from "@/lib/pricing/recipe";
+import { PRICE_LIMITS, outsideLimit } from "@/lib/pricing/priceGuards";
 import type { QuoteDecoration } from "@/lib/db/rows";
 
 /**
@@ -73,17 +74,24 @@ export function fromDraft(draft: Draft): PricingRecipe {
 
 /** The first thing stopping a save, in words. */
 export function problemWith(draft: Draft): string | null {
-  const bad = (v: string) => !(num(v) >= 0);
-  if (bad(draft.markup)) return "Shirt markup needs a number.";
-  if (bad(draft.shipping)) return "Shipping needs a number. Use 0 for none.";
+  if (Number.isNaN(num(draft.shipping))) return "Shipping needs a number. Use 0 for none.";
+  const top =
+    outsideLimit("Shirt markup", num(draft.markup), PRICE_LIMITS.markupPct, "%") ??
+    outsideLimit("Shipping per piece", num(draft.shipping), PRICE_LIMITS.shippingPerPiece, "$");
+  if (top) return top;
   for (const d of DECORATIONS) {
     const { setup, rows } = draft.decorations[d];
-    if (setup.trim() && bad(setup)) return `${DECORATION_LABEL[d]} setup needs a number.`;
+    const label = DECORATION_LABEL[d];
+    if (setup.trim()) {
+      const p = outsideLimit(`${label} setup`, num(setup), PRICE_LIMITS.setup, "$");
+      if (p) return p;
+    }
     for (const r of rows) {
       // An empty price is a row Julian hasn't got to yet, unless it's the only gap.
       if (!r.price.trim()) continue;
-      if (bad(r.price)) return `${DECORATION_LABEL[d]} has a price that isn't a number.`;
-      if (!(num(r.qty) >= 1)) return `${DECORATION_LABEL[d]} has a price with no quantity.`;
+      const p = outsideLimit(`${label} printing`, num(r.price), PRICE_LIMITS.printing, "$");
+      if (p) return p;
+      if (!(num(r.qty) >= 1)) return `${label} has a price with no quantity.`;
     }
     const qtys = rows.filter((r) => r.price.trim()).map((r) => whole(r.qty));
     const twice = qtys.find((q, i) => qtys.indexOf(q) !== i);

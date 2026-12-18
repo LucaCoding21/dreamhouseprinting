@@ -7,8 +7,11 @@ import Reveal from "@/components/Reveal";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
 import PriceMatchBanner from "@/components/PriceMatchBanner";
-import { priceTags, type PriceTagGroup } from "@/lib/pricing";
-import { getQuickQuotePricing } from "@/lib/pricing/recipeServer";
+import type { PriceTagGroup } from "@/lib/pricing";
+import { getShopCategoryFacts } from "@/lib/pricing/recipeServer";
+import { getShopFacts, type ShopFacts } from "@/lib/shopFacts";
+import { fmtDaysRange } from "@/lib/orders/turnaround";
+import { hasMinimum } from "@/lib/orders/minimum";
 
 //────────────────────────────────────────────────────────────────────────────
 // Data
@@ -57,10 +60,10 @@ const METHODS: Method[] = [
   {
     name: "DTF printing",
     description:
-      "Direct-to-film (DTF) transfers for full colour prints. Best for small runs, photos, or graphics with 8+ colours.",
+      "Direct-to-film (DTF) transfers for full colour prints, photos and graphics with lots of colours. Quote only for now: ask us in a quick quote.",
     image: "/dtg-printing-vancouver.webp",
     imageAlt: "DTF transfer being pressed onto a custom t-shirt",
-    imageTitle: "Full-colour DTF printing for small runs in Vancouver",
+    imageTitle: "Full-colour DTF printing in Vancouver",
     imageClassName: "w-[110px] min-[400px]:w-[145px] sm:w-[200px]",
     bg: "bg-dream-sun",
     titleColor: "text-dream-ink",
@@ -71,10 +74,7 @@ const METHODS: Method[] = [
 
 type ProductCategory = {
   name: string;
-  brands: string[];
   priceGroup: PriceTagGroup;
-  minQty: number;
-  turnaround: string;
   image: string;
   imageAlt: string;
   imageTitle: string;
@@ -87,10 +87,7 @@ type ProductCategory = {
 const PRODUCT_CATEGORIES: ProductCategory[] = [
   {
     name: "Shirts",
-    brands: ["Gildan", "Bella+Canvas", "Comfort Colors"],
     priceGroup: "shirts",
-    minQty: 25,
-    turnaround: "7–10 days",
     image: "/products/custom-t-shirts-vancouver.jpg",
     imageAlt: "Custom screen-printed t-shirts showing a left-chest logo and a full back print",
     imageTitle: "Custom printed t-shirts for Vancouver brands and teams",
@@ -98,10 +95,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   },
   {
     name: "Hoodies",
-    brands: ["Gildan", "Bella+Canvas", "Independent"],
     priceGroup: "hoodies",
-    minQty: 25,
-    turnaround: "7–10 days",
     image: "/products/custom-hoodies-vancouver.jpg",
     imageAlt: "Stack of folded custom printed hoodies with a left-chest logo",
     imageTitle: "Printed and embroidered hoodies for Vancouver crews",
@@ -109,10 +103,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   },
   {
     name: "Hats & toques",
-    brands: ["Flexfit", "Richardson", "Yupoong"],
     priceGroup: "hats",
-    minQty: 24,
-    turnaround: "10–14 days",
     image: "/products/custom-hats-vancouver.jpg",
     imageAlt: "Stack of custom embroidered caps",
     imageTitle: "Embroidered caps and toques from our Vancouver shop",
@@ -120,10 +111,7 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   },
   {
     name: "Bags & totes",
-    brands: ["Liberty Bags", "BAGedge", "Port Authority"],
     priceGroup: "bags",
-    minQty: 25,
-    turnaround: "7–10 days",
     image: "/products/custom-tote-bags-vancouver.jpg",
     imageAlt: "Custom screen-printed canvas tote bag",
     imageTitle: "Screen-printed canvas tote bags for Vancouver events",
@@ -131,44 +119,49 @@ const PRODUCT_CATEGORIES: ProductCategory[] = [
   },
 ];
 
-const FAQS = [
-  {
-    q: "Can I use my own artwork?",
-    a: "Of course! We prefer vector files, but raster photos such as PNGs and JPEGs are great as well as long as they are high res. If they're not high res we can vectorize them for you but it does take time.",
-  },
-  {
-    q: "What if I don't have a design?",
-    a: "We don't do design in house, but we're happy to connect you with the many talented designers we know who could help you design what you need! Otherwise Canva and Adobe Express have lots of great templates you can use as well.",
-  },
-  {
-    q: "Do you do samples?",
-    a: "Yes. We can ship a blank to check fit, or quote a small pre-production run (1–5 pieces) so you see the actual print first. Prices are higher for low production runs as pricing is quantity based, but we're happy to offer re-order discounts should you wish to order more after your sample.",
-  },
-  {
-    q: "Can I mix sizes and colours in one order?",
-    a: "Absolutely! Pricing is per-unit regardless of size, although XXL and up do typically carry a surcharge.\n\nColours can be mixed and matched as long as the graphic stays the exact same, colour changes have a $25 fee per colour changed.\n\nGraphic size changes unfortunately require all new set up and we can't for example group a 3 inch graphic and 4 inch graphic together.",
-  },
-  {
-    q: "Combine multiple products in one order?",
-    a: "As long as the print is the same and viable on all products involved the quantity discount will apply to every print that is grouped!\n\nJust note that not every product or print can be grouped though. We can't always print on hats, and many shirts are not suitable for embroidery. So printing on shirts and hoodies and grouping them is great, but we probably won't be able to group your hats and shirts.\n\nOur team will let you know what can and cannot be grouped when your order is sent for approval, and we're always working on the site to make ordering easier for customers :)",
-  },
-  {
-    q: "What if I need a revision on the mockup?",
-    a: "We're always happy to adjust your order as your needs change. If you need quantity changes, a different size breakdown or want to change a product, let us know!",
-  },
-  {
-    q: "Is there a minimum order size?",
-    a: "Our minimum order is 20 pieces per design, whether you order online, request a quick quote, or email us. Pricing is quantity based, so bigger runs cost less per piece, and DTF is the most affordable option for smaller runs.",
-  },
-  {
-    q: "What's the quickest you can do an order?",
-    a: "Typically we need at least 1 business day. Same day printing may be available if you contact us and pay before our suppliers close for the day.",
-  },
-  {
-    q: "What's the standard order timeline?",
-    a: "The standard order timeline is 10 business days. We always aim to get orders out as quick as possible though and yours may come earlier. Some suppliers are slower however, and if they are we will add time to the timeline to account for that.",
-  },
-];
+function faqs({ minQty, ready }: ShopFacts) {
+  const min = hasMinimum(minQty) ? minQty : null;
+  return [
+    {
+      q: "Can I use my own artwork?",
+      a: "Of course! We prefer vector files, but raster photos such as PNGs and JPEGs are great as well as long as they are high res. If they're not high res we can vectorize them for you but it does take time.",
+    },
+    {
+      q: "What if I don't have a design?",
+      a: "We don't do design in house, but we're happy to connect you with the many talented designers we know who could help you design what you need! Otherwise Canva and Adobe Express have lots of great templates you can use as well.",
+    },
+    {
+      q: "Do you do samples?",
+      a: `We can send you a blank so you can check the fit first.${min ? ` Printed orders start at ${min} pieces.` : ""}`,
+    },
+    {
+      q: "Can I mix sizes and colours in one order?",
+      a: "Absolutely! Pricing is per-unit regardless of size, although 2XL and up usually cost a little more.\n\nGarment colours can be mixed and matched as long as the graphic stays exactly the same.\n\nGraphic size changes unfortunately require all new set up and we can't for example group a 3 inch graphic and 4 inch graphic together.",
+    },
+    {
+      q: "Combine multiple products in one order?",
+      a: "As long as the print is the same and viable on all products involved the quantity discount will apply to every print that is grouped!\n\nJust note that not every product or print can be grouped though. We can't always print on hats, and many shirts are not suitable for embroidery. So printing on shirts and hoodies and grouping them is great, but we probably won't be able to group your hats and shirts.\n\nOur team will let you know what can and cannot be grouped when your order is sent for approval, and we're always working on the site to make ordering easier for customers :)",
+    },
+    {
+      q: "What if I need a revision on the mockup?",
+      a: "We're always happy to adjust your order as your needs change. If you need quantity changes, a different size breakdown or want to change a product, let us know!",
+    },
+    {
+      q: "Is there a minimum order size?",
+      a: min
+        ? `Our minimum order is ${min} pieces per design, whether you order online, request a quick quote, or email us. Pricing is quantity based, so bigger runs cost less per piece.`
+        : "No minimum. Pricing is quantity based, so bigger runs cost less per piece.",
+    },
+    {
+      q: "What's the quickest you can do an order?",
+      a: "Rush options are at checkout. Need it even sooner? Contact us before you order and we'll tell you what's possible.",
+    },
+    {
+      q: "What's the standard order timeline?",
+      a: `Orders are ready ${fmtDaysRange(ready)} after you approve your proof and pay. Some suppliers are slower, and if yours is we'll let you know.`,
+    },
+  ];
+}
 
 // 12 sun rays around the CTA pill, original layout.
 const CTA_RAYS = Array.from({ length: 12 }, (_, i) => {
@@ -191,10 +184,10 @@ const CTA_RAYS = Array.from({ length: 12 }, (_, i) => {
 // Page
 // ────────────────────────────────────────────────────────────────────────────
 
-const FAQ_LD = {
+const faqLd = (items: { q: string; a: string }[]) => ({
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: FAQS.map((item) => ({
+  mainEntity: items.map((item) => ({
     "@type": "Question",
     name: item.q,
     acceptedAnswer: {
@@ -202,14 +195,16 @@ const FAQ_LD = {
       text: item.a,
     },
   })),
-};
+});
 
-export default function ServicesPage() {
+export default async function ServicesPage() {
+  const facts = await getShopFacts();
+  const items = faqs(facts);
   return (
     <main className="min-h-screen bg-dream-cream">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_LD) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd(items)) }}
       />
       <div className="bg-dream-lavender-soft">
         <SiteNav banner={<PriceMatchBanner hideOnPhones />} />
@@ -220,8 +215,8 @@ export default function ServicesPage() {
       <Hero />
       <Methods />
 
-      <Products />
-      <FAQ />
+      <Products facts={facts} />
+      <FAQ items={items} />
       <CTA />
 
       {/* Footer sits flush against the dark CTA, drop the shared footer's top
@@ -400,8 +395,10 @@ function Methods() {
 // Products
 // ────────────────────────────────────────────────────────────────────────────
 
-async function Products() {
-  const prices = priceTags(await getQuickQuotePricing());
+async function Products({ facts }: { facts: ShopFacts }) {
+  const shop = await getShopCategoryFacts();
+  const turnaround = fmtDaysRange(facts.ready);
+  const minQty = hasMinimum(facts.minQty) ? facts.minQty : null;
   return (
     <section className="bg-dream-cream pb-32 pt-10 sm:pt-20 lg:pb-44 lg:pt-24">
       <div className="mx-auto max-w-[1550px] px-6 lg:px-10">
@@ -411,19 +408,19 @@ async function Products() {
             cleanKicker
             center
             title={<>What we print on<span className="hidden lg:inline">.</span></>}
-            subtitle="These are the blanks we keep on hand. If you have something else in mind, let us know. We can source many brands not listed here, and we're always adding more."
+            subtitle="What's in the shop right now. Want a brand that isn't here? Ask us, we can source many more."
           />
         </Reveal>
 
         <div className="mt-14 grid gap-y-14 gap-x-8 sm:grid-cols-2 sm:gap-y-16 lg:grid-cols-4 lg:gap-x-6">
           {PRODUCT_CATEGORIES.map((cat, i) => {
             const tagTilts = [6, -7, 5, -6];
-            const price = prices[cat.priceGroup];
+            const { tag, brands } = shop[cat.priceGroup];
             return (
             <Reveal key={cat.name} variant="up" delay={i * 80}>
             <Link
               href={cat.href}
-              aria-label={`${cat.name}, ${price ? `from ${price}, ` : ""}minimum ${cat.minQty}, ${cat.turnaround}`}
+              aria-label={`${cat.name}${tag ? `, from ${tag.price} each at ${tag.qty}` : ""}${minQty ? `, minimum ${minQty}` : ""}, ready ${turnaround} after approval and payment`}
               className="group relative block focus-visible:outline-none"
             >
               <div
@@ -443,7 +440,7 @@ async function Products() {
                 />
               </div>
 
-              {price && (
+              {tag && (
                 <span
                   aria-hidden="true"
                   className="price-tag-alive pointer-events-none absolute -right-2 top-4 z-20 inline-flex items-baseline gap-1.5 rounded-full bg-dream-sun px-4 py-2 font-display text-dream-ink shadow-[0_3px_0_0_rgba(27,20,88,0.92)] ring-2 ring-white"
@@ -453,8 +450,9 @@ async function Products() {
                     from
                   </span>
                   <span className="font-display text-[16px] sm:text-[17px] font-bold leading-none text-dream-ink">
-                    {price}
+                    {tag.price}
                   </span>
+                  <span className="text-[12px] font-semibold text-dream-ink/70">at {tag.qty}</span>
                 </span>
               )}
 
@@ -463,9 +461,11 @@ async function Products() {
                   <h3 className="font-display text-[20px] sm:text-[22px] font-bold leading-tight tracking-tight text-dream-ink lg:text-[24px]">
                     {cat.name}
                   </h3>
-                  <p className="mt-1.5 text-[14px] leading-snug text-dream-ink/70">
-                    {cat.brands.join(" · ")}
-                  </p>
+                  {brands.length > 0 && (
+                    <p className="mt-1.5 text-[14px] leading-snug text-dream-ink/70">
+                      {brands.slice(0, 3).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <span
                   aria-hidden="true"
@@ -481,11 +481,13 @@ async function Products() {
                   read as three unrelated symbols on a phone. */}
               <div className="mt-3 flex flex-wrap items-center gap-1.5 px-1">
                 <span className="rounded-md bg-dream-ink/[0.06] px-2 py-1 text-[12px] font-semibold leading-none text-dream-ink/70">
-                  {cat.turnaround}
+                  {turnaround}
                 </span>
-                <span className="rounded-md bg-dream-ink/[0.06] px-2 py-1 text-[12px] font-semibold leading-none text-dream-ink/70">
-                  Min. {cat.minQty} pcs
-                </span>
+                {minQty && (
+                  <span className="rounded-md bg-dream-ink/[0.06] px-2 py-1 text-[12px] font-semibold leading-none text-dream-ink/70">
+                    Min. {minQty} pcs
+                  </span>
+                )}
               </div>
             </Link>
             </Reveal>
@@ -501,7 +503,7 @@ async function Products() {
 // FAQ
 // ────────────────────────────────────────────────────────────────────────────
 
-function FAQ() {
+function FAQ({ items }: { items: { q: string; a: string }[] }) {
   return (
     <section id="faq" className="relative overflow-x-clip bg-dream-lavender-soft pb-16 pt-32 lg:pb-20 lg:pt-40 scroll-mt-24">
       <svg
@@ -541,7 +543,7 @@ function FAQ() {
           </Reveal>
         </div>
 
-        <FAQAccordion items={FAQS} />
+        <FAQAccordion items={items} />
       </div>
     </section>
   );
@@ -564,7 +566,7 @@ function CTA() {
         </Reveal>
         <Reveal variant="up" delay={80}>
           <p className="mt-6 max-w-[520px] text-[14px] leading-relaxed text-white/80 sm:text-base">
-            Browse our selection below and submit an order, or if you still have questions, feel free to contact us :)
+            Start an order in the shop, or contact us if you still have questions :)
           </p>
         </Reveal>
 

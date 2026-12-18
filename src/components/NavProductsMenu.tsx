@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import IntentLink from "./IntentLink";
 import ScribbleButton from "./ScribbleButton";
 import type { NavMenuCategory } from "@/app/api/nav-products/route";
 
@@ -17,7 +17,8 @@ import type { NavMenuCategory } from "@/app/api/nav-products/route";
  * CSS hover so a hover bridge + tiny close delay forgive a wobbly pointer.
  */
 
-// One fetch per page load, shared by every mount (client navigations reuse it).
+// One fetch per page load (on the first open), shared by every mount (client
+// navigations reuse it).
 let menuPromise: Promise<NavMenuCategory[]> | null = null;
 function loadMenu(): Promise<NavMenuCategory[]> {
   menuPromise ??= fetch("/api/nav-products")
@@ -47,17 +48,22 @@ const CARDS = [
 
 export default function NavProductsMenu({ rotate }: { rotate: number }) {
   const [open, setOpen] = useState(false);
+  // The band (four photos, ~20 links) mounts on the first open, not with the
+  // page: it sits invisible in the viewport, so every desktop page load used
+  // to download its photos and prefetch every category route behind it.
+  const [armed, setArmed] = useState(false);
   const [menu, setMenu] = useState<NavMenuCategory[] | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!armed) return;
     let alive = true;
     loadMenu().then((m) => alive && setMenu(m));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [armed]);
 
   useEffect(() => {
     if (!open) return;
@@ -70,6 +76,7 @@ export default function NavProductsMenu({ rotate }: { rotate: number }) {
 
   function show() {
     if (closeTimer.current) clearTimeout(closeTimer.current);
+    setArmed(true);
     setOpen(true);
   }
   function hideSoon() {
@@ -81,21 +88,21 @@ export default function NavProductsMenu({ rotate }: { rotate: number }) {
   /** Heading + its subcategories + "View all", one column. */
   const group = (cat: NavMenuCategory) => (
     <div key={cat.slug}>
-      <Link href={`/shop?category=${cat.slug}`} onClick={close} className={HEADING}>
+      <IntentLink href={`/shop?category=${cat.slug}`} onClick={close} className={HEADING}>
         {cat.name}
-      </Link>
+      </IntentLink>
       <ul className="mt-1.5 flex flex-col gap-2.5">
         {cat.subs.map((sub) => (
           <li key={sub.slug} className="whitespace-nowrap">
-            <Link href={`/shop?category=${sub.slug}`} onClick={close} className={SUB_LINK}>
+            <IntentLink href={`/shop?category=${sub.slug}`} onClick={close} className={SUB_LINK}>
               {sub.name}
-            </Link>
+            </IntentLink>
           </li>
         ))}
         <li className="whitespace-nowrap">
-          <Link href={`/shop?category=${cat.slug}`} onClick={close} className={SUB_LINK}>
+          <IntentLink href={`/shop?category=${cat.slug}`} onClick={close} className={SUB_LINK}>
             View all {cat.name.toLowerCase()}
-          </Link>
+          </IntentLink>
         </li>
       </ul>
     </div>
@@ -140,6 +147,7 @@ export default function NavProductsMenu({ rotate }: { rotate: number }) {
           open ? "visible opacity-100 duration-150" : "invisible opacity-0 duration-0"
         }`}
       >
+        {armed && (
         <div className="mx-auto flex w-fit gap-12 px-9 py-8">
           {menu === null ? (
             <div className="flex gap-14">
@@ -163,7 +171,7 @@ export default function NavProductsMenu({ rotate }: { rotate: number }) {
           <ul className="grid grid-cols-2 gap-x-4 gap-y-3">
             {CARDS.map((c) => (
               <li key={c.label}>
-                <Link href={c.href} onClick={close} className="group block w-[180px]">
+                <IntentLink href={c.href} onClick={close} className="group block w-[180px]">
                   <span className="block aspect-[4/3] overflow-hidden rounded-md bg-dream-lavender-mist">
                     <Image
                       src={c.src}
@@ -176,11 +184,12 @@ export default function NavProductsMenu({ rotate }: { rotate: number }) {
                   <span className="mt-2 block font-display text-sm font-semibold text-dream-ink transition-colors group-hover:text-dream-purple">
                     {c.label}
                   </span>
-                </Link>
+                </IntentLink>
               </li>
             ))}
           </ul>
         </div>
+        )}
       </div>
     </div>
   );

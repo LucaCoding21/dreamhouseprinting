@@ -6,12 +6,19 @@ import HowToOrderSteps from "@/components/HowToOrderSteps";
 import Reveal from "@/components/Reveal";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
+import { getShopFacts, type ShopFacts } from "@/lib/shopFacts";
+import { fmtDaysRange } from "@/lib/orders/turnaround";
+import { hasMinimum } from "@/lib/orders/minimum";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "How to Order | Dreamhouse Printing",
   description:
     "Ordering custom apparel from Dreamhouse Printing is easy. Design online or request a quick quote, approve your proof, pay, and we print and ship it to you in Vancouver.",
-};
+  path: "/how-to-order",
+  image: "/custom-crewnecks-vancouver-studio.jpeg",
+  imageAlt: "Stacks of custom-printed crewnecks in the Dreamhouse Printing studio in Vancouver",
+});
 
 // ────────────────────────────────────────────────────────────────────────────
 // Data
@@ -59,64 +66,74 @@ type GoodToKnow = {
   body: string;
 };
 
-const GOOD_TO_KNOW: GoodToKnow[] = [
-  {
-    title: "Bring your own art",
-    body: "Vector files are best, but high-res PNGs and JPEGs work great too. No design yet? We can point you to designers we love, or you can start in Canva.",
-  },
-  {
-    title: "Order 20 or more",
-    body: "Our minimum is 20 pieces per design. Pricing is quantity-based, so bigger runs cost less per piece. For smaller runs, DTF keeps things affordable.",
-  },
-  {
-    title: "Know your timeline",
-    body: "Standard turnaround is about 10 business days. In a rush? Add rush at checkout, or reach out and we'll see what same-day options we have.",
-  },
-];
+function goodToKnow({ minQty, ready }: ShopFacts): GoodToKnow[] {
+  const min = hasMinimum(minQty) ? minQty : null;
+  return [
+    {
+      title: "Bring your own art",
+      body: "Vector files are best, but high-res PNGs and JPEGs work great too. No design yet? We can point you to designers we love, or you can start in Canva.",
+    },
+    {
+      title: min ? `Order ${min} or more` : "Any quantity",
+      body: `${min ? `Our minimum is ${min} pieces per design. ` : ""}Pricing is quantity-based, so bigger runs cost less per piece.`,
+    },
+    {
+      title: "Know your timeline",
+      body: `Orders are ready ${fmtDaysRange(ready)} after you approve your proof and pay. In a rush? Add rush in your cart, or reach out and we'll see what we can do.`,
+    },
+  ];
+}
 
-const FAQS = [
-  {
-    q: "How do I place an order?",
-    a: "Two ways: design it yourself in the online designer, or send us a quick quote request. Either way, we review everything, send you a proof to approve, and once you pay we get printing.",
-  },
-  {
-    q: "What's your minimum order?",
-    a: "20 pieces per design, across all sizes and colours. That applies however you reach us: the online designer, a quick quote, or email.",
-  },
-  {
-    q: "Do I pay before or after the proof?",
-    a: "After. You'll always see and approve a proof first. Once it looks good, you pay by card or e-transfer, and only then does printing begin.",
-  },
-  {
-    q: "Can I change my order after I submit it?",
-    a: "Yes. Before you approve the proof, let us know if you need different sizes, quantities, colours, or products and we'll adjust it. Just reply to your order email or contact us.",
-  },
-  {
-    q: "How will I know where my order is?",
-    a: "Every order gets its own tracker in your account, from received to proof to printing to delivered. We'll email you at each step too.",
-  },
-];
+function faqs({ minQty }: ShopFacts) {
+  const min = hasMinimum(minQty) ? minQty : null;
+  return [
+    {
+      q: "How do I place an order?",
+      a: "Two ways: design it yourself in the online designer, or send us a quick quote request. Either way, we review everything, send you a proof to approve, and once you pay we get printing.",
+    },
+    {
+      q: "What's your minimum order?",
+      a: min
+        ? `${min} pieces per design, across all sizes and colours. That applies however you reach us: the online designer, a quick quote, or email.`
+        : "There's no minimum. Pricing is quantity-based, so bigger runs cost less per piece.",
+    },
+    {
+      q: "Do I pay before or after the proof?",
+      a: "After. You'll always see and approve a proof first. Once it looks good, you pay by card or e-transfer, and only then does printing begin.",
+    },
+    {
+      q: "Can I change my order after I submit it?",
+      a: "Yes. Before you approve the proof, let us know if you need different sizes, quantities, colours, or products and we'll adjust it. Just reply to your order email or contact us.",
+    },
+    {
+      q: "How will I know where my order is?",
+      a: "Every order gets its own tracker page, from received to proof to printing to delivered. We'll email you at each step too.",
+    },
+  ];
+}
 
-const FAQ_LD = {
+const faqLd = (items: { q: string; a: string }[]) => ({
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: FAQS.map((item) => ({
+  mainEntity: items.map((item) => ({
     "@type": "Question",
     name: item.q,
     acceptedAnswer: { "@type": "Answer", text: item.a },
   })),
-};
+});
 
 // ────────────────────────────────────────────────────────────────────────────
 // Page
 // ────────────────────────────────────────────────────────────────────────────
 
-export default function HowToOrderPage() {
+export default async function HowToOrderPage() {
+  const facts = await getShopFacts();
+  const items = faqs(facts);
   return (
     <main className="min-h-screen bg-dream-cream">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_LD) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd(items)) }}
       />
       <div className="bg-dream-lavender-soft">
         <SiteNav />
@@ -137,13 +154,13 @@ export default function HowToOrderPage() {
       <Hero />
       <StartOptions />
       <HowToOrderSteps />
-      <GoodToKnowSection />
+      <GoodToKnowSection items={goodToKnow(facts)} />
 
       {/* The FAQ sits above the sticky CTA (higher z, opaque background) so that
           as you scroll it lifts up and reveals the CTA pinned behind it. */}
       <div className="relative">
         <div className="relative z-10">
-          <FAQ />
+          <FAQ items={items} />
         </div>
         <CTA />
       </div>
@@ -198,13 +215,15 @@ function Hero() {
 
         <div className="relative mx-auto w-full max-w-[560px]">
           <div className="overflow-hidden rounded-[28px] bg-white p-2.5 shadow-[10px_10px_0_0_rgba(27,20,88,0.95)] ring-1 ring-dream-ink/10 rotate-[1.5deg]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            {/* next/image serves a resized WebP/AVIF instead of the 207 KB
+                original. Eager (it's the desktop hero) but not preloaded. */}
+            <Image
               src="/custom-crewnecks-vancouver-studio.jpeg"
               alt="Stacks of custom-printed crewnecks folded on the worktable in the Dreamhouse Printing studio in Vancouver"
               width={1448}
               height={1086}
               loading="eager"
+              sizes="(min-width: 1024px) 540px, (min-width: 640px) 560px, 92vw"
               className="h-auto w-full rounded-[20px]"
             />
           </div>
@@ -329,7 +348,7 @@ const GOOD_TO_KNOW_CHIPS = [
   "bg-dream-peach text-dream-ink",
 ];
 
-function GoodToKnowSection() {
+function GoodToKnowSection({ items }: { items: GoodToKnow[] }) {
   return (
     <section className="relative z-20 mx-auto max-w-[1400px] px-6 pb-10 pt-10 sm:pt-24 lg:px-10 lg:pb-16 lg:pt-32">
       <Reveal variant="up">
@@ -345,7 +364,7 @@ function GoodToKnowSection() {
       <Reveal variant="up" delay={120}>
         <div className="relative z-20 mt-8 -mb-20 rounded-[24px] bg-white px-6 py-9 shadow-[12px_12px_0_0_rgba(27,20,88,0.95)] ring-1 ring-dream-ink/10 sm:p-9 lg:-mb-28 lg:p-12">
           <div className="grid divide-y divide-dream-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            {GOOD_TO_KNOW.map((item, i) => (
+            {items.map((item, i) => (
               <div
                 key={item.title}
                 className="py-6 first:pt-0 last:pb-0 sm:py-0 sm:px-8 sm:first:pl-0 sm:last:pr-0"
@@ -415,7 +434,7 @@ function GoodIcon({ name }: { name: (typeof GOOD_TO_KNOW_ICONS)[number] }) {
 // FAQ
 // ────────────────────────────────────────────────────────────────────────────
 
-function FAQ() {
+function FAQ({ items }: { items: { q: string; a: string }[] }) {
   return (
     <section
       id="faq"
@@ -467,7 +486,7 @@ function FAQ() {
           </Reveal>
         </div>
 
-        <FAQAccordion items={FAQS} />
+        <FAQAccordion items={items} />
       </div>
     </section>
   );

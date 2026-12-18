@@ -109,17 +109,15 @@ export function ImportDialog({
   );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    // Every word has to match somewhere, so "Gildan 65000" and "65000 unisex" both find it.
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return (styles ?? []).filter((s) => {
       if (brand && s.brand !== brand) return false;
       if (category && s.category !== category) return false;
       if (hideImported && s.productId) return false;
-      if (!q) return true;
-      return (
-        s.brand.toLowerCase().includes(q) ||
-        s.styleName.toLowerCase().includes(q) ||
-        s.title.toLowerCase().includes(q)
-      );
+      if (!words.length) return true;
+      const text = `${s.brand} ${s.styleName} ${s.title} ${s.category}`.toLowerCase();
+      return words.every((w) => text.includes(w));
     });
   }, [styles, query, brand, category, hideImported]);
 

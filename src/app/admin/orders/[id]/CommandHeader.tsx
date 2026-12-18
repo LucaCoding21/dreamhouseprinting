@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { STATUS_META, isBackwardStatus } from "@/lib/orderStatus";
+import { STATUS_META } from "@/lib/orderStatus";
+import { fmtDaysRange, parseTurnaround } from "@/lib/orders/turnaround";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/db/rows";
 import {
   setOrderStatusAction,
@@ -47,7 +48,7 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
   const [approveConfirm, setApproveConfirm] = useState(false);
   const [approveReason, setApproveReason] = useState("");
   const [shipOpen, setShipOpen] = useState(false);
-  const [backTo, setBackTo] = useState<OrderStatus | null>(null);
+  const [moveTo, setMoveTo] = useState<OrderStatus | null>(null);
   const [tracking, setTracking] = useState(order.shipping_tracking ?? "");
 
   // Approve on the customer's behalf, recording WHY as an internal note (paper
@@ -88,22 +89,27 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
     .filter((p) => p.status === "changes_requested" && p.change_request_comment)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
 
-  function applyStatusMove(target: OrderStatus, confirmed = false) {
-    run(() => setOrderStatusAction(order.id, target, confirmed), "Status updated", () => {
-      setJumpOpen(false);
-      setBackTo(null);
-    });
+  function applyStatusMove(target: OrderStatus, confirmed = false, silent = false) {
+    run(
+      () => setOrderStatusAction(order.id, target, confirmed, { silent }),
+      silent ? "Status updated, no email sent" : "Status updated",
+      () => {
+        setJumpOpen(false);
+        setMoveTo(null);
+      },
+    );
   }
 
   function goToStatus(target: OrderStatus, confirmed = false) {
     if (target === status) return;
-    // Backwards means a reprint or a redo, so it gets a real confirmation
-    // (emails go out exactly as they do for a forward move).
-    if (isBackwardStatus(status, target)) {
-      setBackTo(target);
+    // Cancelling has its own confirm; every other manual move goes through
+    // the move dialog (what it skips, which email goes out, or none).
+    if (target === "cancelled") {
+      applyStatusMove(target, confirmed);
       return;
     }
-    applyStatusMove(target, confirmed);
+    setJumpOpen(false);
+    setMoveTo(target);
   }
 
   function putOnHold() {
@@ -143,6 +149,9 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
 
   const pickProof = () => setProofOpen(true);
   const hero = renderHero();
+
+  const turnaround = parseTurnaround(order.turnaround ?? null);
+  const isRush = order.shipping_method === "rush" || (((order.pricing ?? {}) as { rush?: number }).rush ?? 0) > 0;
 
   return (
     <div className="space-y-5 rounded-xl border border-dream-line bg-dream-surface p-5 shadow-sm sm:p-6">
@@ -218,7 +227,14 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
                 {STATUS_META[status].label}
               </span>
             )}
-            <h1 className="font-display text-2xl font-bold text-dream-ink sm:text-3xl">Order {order.order_number ?? ""}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-2xl font-bold text-dream-ink sm:text-3xl">Order {order.order_number ?? ""}</h1>
+              {isRush && (
+                <span className="rounded-full bg-dream-danger-soft px-2.5 py-0.5 text-xs font-bold text-dream-danger">
+                  Rush{turnaround?.kind === "days" ? `, ${fmtDaysRange(turnaround)}` : ""}
+                </span>
+              )}
+            </div>
           </div>
           {/* Customer on its own line, dates on the next. No dot separators:
               on a phone the middle dot wrapped between lines and read as
@@ -290,14 +306,15 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
         isReplacement={status === "changes_requested" || status === "proof_ready"}
       />
 
-      {/* Backward move confirm, shared with the stage stepper */}
+      {/* Status move confirm, shared with the stage stepper */}
       <StatusChangeConfirm
-        open={backTo !== null}
-        onOpenChange={(o) => !o && setBackTo(null)}
+        open={moveTo !== null}
+        onOpenChange={(o) => !o && setMoveTo(null)}
         from={status}
-        to={backTo}
+        to={moveTo}
+        detail={detail}
         pending={pending}
-        onConfirm={() => backTo && applyStatusMove(backTo)}
+        onConfirm={({ silent }) => moveTo && applyStatusMove(moveTo, false, silent)}
       />
 
       {/* Status picker, opened by "Resume order" on an on-hold order */}
@@ -305,7 +322,7 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Jump to status</DialogTitle>
-            <DialogDescription>Manually set the order status. Moving backwards asks for confirmation.</DialogDescription>
+            <DialogDescription>Pick the status to resume at.</DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto p-5 pt-0">
             <ul className="space-y-1">
@@ -438,9 +455,9 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
           />
         );
       case "upload-proof":
-        // Proofs ready: the Send for approval box under the items is the next
-        // step, nothing to show up here.
-        if (canSend) return null;
+        // Every line has a proof: sending is the next step. The message box
+        // lives in the panel under the items, so this jumps there.
+        if (canSend) return <SendHero />;
         return (
           <div className="flex flex-wrap items-center gap-4">
             <Button
@@ -490,7 +507,9 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
                 Customer asked: “{latestChange.change_request_comment}”
               </div>
             )}
-            {canSend ? null : (
+            {canSend ? (
+              <SendHero />
+            ) : (
               <HeroButton
                 label="Upload new proof"
                 // A change request needs a NEW proof on every line, the old
@@ -594,6 +613,17 @@ export function CommandHeader({ detail, can, who }: { detail: Detail; can: Can; 
         return null;
     }
   }
+}
+
+function SendHero() {
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <Button variant="primary" size="lg" onClick={goToSendPanel} className="w-full sm:w-auto sm:min-w-48">
+        Send for approval
+      </Button>
+      <p className="text-sm text-dream-muted">Every item has a proof.</p>
+    </div>
+  );
 }
 
 function HeroButton({

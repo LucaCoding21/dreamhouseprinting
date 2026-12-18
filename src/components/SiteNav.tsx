@@ -766,6 +766,10 @@ export default function SiteNav({ banner }: { banner?: ReactNode } = {}) {
             <Link
               key={link.href}
               href={link.href}
+              // This sheet is mounted (invisible) over the whole screen on
+              // phones, so viewport prefetch fetched every route on every
+              // page load. Prefetch once the menu is actually open.
+              prefetch={menuOpen ? null : false}
               onClick={() => setMenuOpen(false)}
               className={`whitespace-nowrap text-center font-daruma text-[clamp(30px,min(9svh,10vw),56px)] leading-none text-dream-purple sm:text-[clamp(36px,11svh,72px)] ${
                 menuOpen ? "pointer-events-auto" : "pointer-events-none"
@@ -822,6 +826,7 @@ export default function SiteNav({ banner }: { banner?: ReactNode } = {}) {
             ))}
             <Link
               href="/#quick-quote"
+              prefetch={menuOpen ? null : false}
               onClick={() => setMenuOpen(false)}
               className="rough-pill rough-pill-filled relative inline-flex items-center justify-center px-12 py-5 font-display text-[22px] font-bold text-white"
             >

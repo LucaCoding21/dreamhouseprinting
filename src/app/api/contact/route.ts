@@ -95,7 +95,11 @@ export async function POST(request: Request) {
       from: `Dreamhouse Contact <${from}>`,
       to: recipients,
       replyTo: data.email,
-      subject: `New contact message, ${data.name}`,
+      // The contact page's price-match form tags its message; flag it in the
+      // subject so it stands out from general questions in the inbox.
+      subject: data.message.startsWith("[Price match]")
+        ? `Price match request, ${data.name}`
+        : `New contact message, ${data.name}`,
       html: renderHtml(data),
     });
 

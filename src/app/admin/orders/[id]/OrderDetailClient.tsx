@@ -10,6 +10,7 @@ import { PricingCard } from "./PricingCard";
 import { CustomerCard } from "./CustomerCard";
 import { OrderReference } from "./OrderReference";
 import { CustomerLinkFooter } from "./CustomerLinkFooter";
+import { LeaveGuard } from "../LeaveGuard";
 import { fmtWhen, relativeTime, type Can, type Detail, type StoredAddress } from "./shared";
 
 export function OrderDetailClient({
@@ -32,6 +33,7 @@ export function OrderDetailClient({
 
   return (
     <div className="space-y-6 px-4 py-6 sm:px-8">
+      <LeaveGuard />
       {/* Slim command strip, identity + the one hero action, always up top */}
       <CommandHeader detail={detail} can={can} who={who} />
 

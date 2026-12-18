@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
 import { updateOrderDetailsAction } from "../actions";
+import { detailsVersion } from "@/lib/orders/orderVersion";
 import { LBL, PROVINCES, useOrderAction, type Detail, type StoredAddress } from "./shared";
 
 export function CustomerCard({ detail, canEdit }: { detail: Detail; canEdit: boolean }) {
@@ -26,27 +27,33 @@ export function CustomerCard({ detail, canEdit }: { detail: Detail; canEdit: boo
   // guest_email doubles as a per-order override on account orders, so it wins.
   const email = order.guest_email ?? customer?.email ?? "";
 
-  const initial = useMemo(
-    () => ({
-      company,
-      contactName: name,
-      contactPhone: phone,
-      contactEmail: email,
-      shipName: ship.name ?? "",
-      shipStreet: ship.street ?? "",
-      shipUnit: ship.unit ?? "",
-      shipCity: ship.city ?? "",
-      shipProv: ship.prov ?? "BC",
-      shipPostal: ship.postal ?? "",
-      method: order.shipping_method ?? "standard",
-      fulfillment: order.fulfillment_method ?? "ship",
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  // The form is filled from the order as it is NOW each time it opens, and
+  // the save carries that version so a stale dialog can't overwrite someone
+  // else's edit.
+  const current = () => ({
+    company,
+    contactName: name,
+    contactPhone: phone,
+    contactEmail: email,
+    shipName: ship.name ?? "",
+    shipStreet: ship.street ?? "",
+    shipUnit: ship.unit ?? "",
+    shipCity: ship.city ?? "",
+    shipProv: ship.prov ?? "BC",
+    shipPostal: ship.postal ?? "",
+    method: order.shipping_method ?? "standard",
+    fulfillment: order.fulfillment_method ?? "ship",
+  });
 
-  const [form, setForm] = useState(initial);
-  const setF = (patch: Partial<typeof initial>) => setForm((d) => ({ ...d, ...patch }));
+  const [form, setForm] = useState(current);
+  const [baseVersion, setBaseVersion] = useState(() => detailsVersion(order));
+  const setF = (patch: Partial<ReturnType<typeof current>>) => setForm((d) => ({ ...d, ...patch }));
+
+  function openEditor() {
+    setForm(current());
+    setBaseVersion(detailsVersion(order));
+    setOpen(true);
+  }
 
   function save() {
     run(
@@ -67,7 +74,7 @@ export function CustomerCard({ detail, canEdit }: { detail: Detail; canEdit: boo
           },
           shippingMethod: form.method,
           fulfillmentMethod: form.fulfillment,
-        }),
+        }, baseVersion),
       "Details saved",
       () => setOpen(false),
     );
@@ -80,7 +87,7 @@ export function CustomerCard({ detail, canEdit }: { detail: Detail; canEdit: boo
       <CardHeader className="flex-row items-center justify-between pb-3">
         <CardTitle className="text-base">Customer</CardTitle>
         {canEdit && (
-          <Button variant="ghost" size="sm" className="text-dream-purple" onClick={() => setOpen(true)}>
+          <Button variant="ghost" size="sm" className="text-dream-purple" onClick={openEditor}>
             Edit
           </Button>
         )}

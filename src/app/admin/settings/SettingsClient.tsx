@@ -36,7 +36,8 @@ interface EmailTemplate {
 
 interface SettingsClientProps {
   decorationMethods: DecorationMethodRow[];
-  staff: StaffRow[];
+  /** Null when this person can't manage staff: the tab is left out. */
+  staff: StaffRow[] | null;
   meId: string | null;
   emailTemplates: Record<string, EmailTemplate>;
   emailPreview: EmailPreviewContext;
@@ -64,7 +65,7 @@ export function SettingsClient({
             <TabsTrigger value="decoration">Decoration methods</TabsTrigger>
             <TabsTrigger value="checkout">Checkout</TabsTrigger>
             <TabsTrigger value="payments">Payments</TabsTrigger>
-            <TabsTrigger value="staff">Staff</TabsTrigger>
+            {staff && <TabsTrigger value="staff">Staff</TabsTrigger>}
             <TabsTrigger value="email">Email templates</TabsTrigger>
           </TabsList>
 
@@ -82,9 +83,11 @@ export function SettingsClient({
             <PaymentsTab settings={payments} />
           </TabsContent>
 
-          <TabsContent value="staff" className="mt-4">
-            <StaffTab staff={staff} meId={meId} />
-          </TabsContent>
+          {staff && (
+            <TabsContent value="staff" className="mt-4">
+              <StaffTab staff={staff} meId={meId} />
+            </TabsContent>
+          )}
 
           <TabsContent value="email" className="mt-4">
             <EmailTemplatesTab templates={emailTemplates} preview={emailPreview} />

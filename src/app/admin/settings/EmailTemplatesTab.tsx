@@ -118,6 +118,13 @@ export function EmailTemplatesTab({
   }
 
   function save() {
+    // Blank-sending variables are caught here first; the server checks too.
+    const typo = keys.find((k) => isDirty(k) && unknownVariables(`${drafts[k].subject}\n${drafts[k].body}`, k).length);
+    if (typo) {
+      setActive(typo);
+      toast({ title: "Not saved", description: `Fix the unknown variable in ${titleFor(typo)} first.`, variant: "error" });
+      return;
+    }
     start(async () => {
       const res = await updateEmailTemplatesAction({ ...templates, ...drafts });
       if (res.error) toast({ title: "Failed", description: res.error, variant: "error" });

@@ -3,12 +3,14 @@ import Link from "next/link";
 import SiteFooter from "@/components/SiteFooter";
 import SiteNav from "@/components/SiteNav";
 import { BrandsBrowser } from "./BrandsBrowser";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Brands | Dreamhouse Printing",
   description:
     "The garment brands we print on, from budget Gildan basics to premium Comfort Colors and Bella+Canvas. Pick a brand to browse its blanks.",
-};
+  path: "/brands",
+});
 
 export default function BrandsPage() {
   return (

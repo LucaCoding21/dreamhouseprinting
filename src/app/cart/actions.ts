@@ -36,34 +36,38 @@ export interface PlaceCartResult {
  * along in the design's price snapshot, which placeOrderAction reads.
  */
 export async function placeCartOrdersAction(input: PlaceCartInput): Promise<PlaceCartResult> {
+  // Designs are independent orders, so they are placed side by side rather
+  // than one after another (each is a dozen database round trips).
+  const results = await Promise.all(
+    input.designIds.map(async (designId) => {
+      const saved = await saveContactAction({ ...input.contact, designId });
+      if (saved.error) return { designId, error: saved.error };
+      const order = await placeOrderAction({
+        designId,
+        fulfillment: input.fulfillment,
+        // Always send the key, even as null: that is what tells placeOrderAction
+        // checkout owns the rush ask and a stale snapshot must not override it.
+        rushTier: input.rushTier ?? null,
+        neededBy: input.neededBy ?? null,
+      });
+      if (order.error) return { designId, error: order.error };
+      return {
+        designId,
+        placed: {
+          designId,
+          orderId: order.orderId,
+          orderNumber: order.orderNumber,
+          publicToken: order.publicToken,
+        },
+      };
+    })
+  );
+
   const placed: PlaceCartResult["placed"] = [];
   const failed: PlaceCartResult["failed"] = [];
-
-  for (const designId of input.designIds) {
-    const saved = await saveContactAction({ ...input.contact, designId });
-    if (saved.error) {
-      failed.push({ designId, error: saved.error });
-      continue;
-    }
-    const order = await placeOrderAction({
-      designId,
-      fulfillment: input.fulfillment,
-      // Always send the key, even as null: that is what tells placeOrderAction
-      // checkout owns the rush ask and a stale snapshot must not override it.
-      rushTier: input.rushTier ?? null,
-      neededBy: input.neededBy ?? null,
-    });
-    if (order.error) {
-      failed.push({ designId, error: order.error });
-      continue;
-    }
-    placed.push({
-      designId,
-      orderId: order.orderId,
-      orderNumber: order.orderNumber,
-      publicToken: order.publicToken,
-    });
+  for (const r of results) {
+    if ("placed" in r && r.placed) placed.push(r.placed);
+    else failed.push({ designId: r.designId, error: r.error ?? "Something went wrong." });
   }
-
   return { placed, failed };
 }

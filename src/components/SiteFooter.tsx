@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import IntentLink from "@/components/IntentLink";
 
 const PRODUCT_LINKS = [
   { label: "Shirts", href: "/shop?category=shirts" },
@@ -18,6 +18,9 @@ const COMPANY_LINKS = [
 ];
 
 
+// Footer links prefetch on hover/touch, not on sight (IntentLink): every page
+// renders this, and viewport prefetching ten routes per page load was a big
+// share of the background traffic on phones.
 export default function SiteFooter({ hideDog = false }: { hideDog?: boolean }) {
   return (
     <footer className="relative mt-16 bg-dream-lavender-soft lg:mt-24">
@@ -49,7 +52,7 @@ export default function SiteFooter({ hideDog = false }: { hideDog?: boolean }) {
             (the link wrapper turns into `contents`). */}
         <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr_1fr_1.2fr] lg:gap-10">
           <div>
-            <Link href="/" className="inline-flex items-center">
+            <IntentLink href="/" className="inline-flex items-center">
               <Image
                 src="/dreamhouse-logo5.svg"
                 alt="Dreamhouse Printing"
@@ -57,7 +60,7 @@ export default function SiteFooter({ hideDog = false }: { hideDog?: boolean }) {
                 height={522}
                 className="h-12 w-auto lg:h-[84px]"
               />
-            </Link>
+            </IntentLink>
             <p className="mt-3 max-w-[320px] text-[14px] leading-relaxed text-dream-ink-soft">
               Custom screen printing &amp; embroidery for Vancouver businesses,
               teams, and brands.
@@ -73,12 +76,12 @@ export default function SiteFooter({ hideDog = false }: { hideDog?: boolean }) {
             <h3 className="font-display text-[12px] font-bold uppercase tracking-wider text-dream-ink">
               Get started
             </h3>
-            <Link
+            <IntentLink
               href="/#quick-quote"
               className="mt-3 inline-flex items-center justify-center rounded-full bg-dream-purple px-5 py-2.5 font-display text-sm font-bold text-white transition hover:-translate-y-0.5"
             >
               Get a quote
-            </Link>
+            </IntentLink>
             <ul className="mt-5 space-y-1.5 text-[14px] text-dream-ink-soft">
               <li>
                 <a
@@ -116,9 +119,9 @@ function FooterColumn({
       <ul className="mt-3 space-y-2 text-[14px] text-dream-ink-soft">
         {links.map((l) => (
           <li key={l.label}>
-            <Link href={l.href} className="hover:text-dream-ink">
+            <IntentLink href={l.href} className="hover:text-dream-ink">
               {l.label}
-            </Link>
+            </IntentLink>
           </li>
         ))}
       </ul>

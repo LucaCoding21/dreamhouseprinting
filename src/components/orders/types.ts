@@ -42,6 +42,8 @@ export interface OrderViewOrder {
   payment_method: string | null;
   /** Customer clicked "I've sent the e-transfer"; unpaid until admin confirms. */
   etransfer_reported_at: string | null;
+  /** Where it goes: the ship-to address lines, or pickup. Null when unknown. */
+  delivery: { method: "ship"; lines: string[]; tracking: string | null } | { method: "pickup" } | null;
 }
 
 /** Interac e-Transfer details for the payment dialog (null = option not offered). */
@@ -139,4 +141,6 @@ export interface OrderViewProps {
   etransfer: OrderViewEtransfer | null;
   /** When the order will be ready (lib/orders/turnaround.ts); null hides it. */
   readyBy?: ReadyBy | null;
+  /** The shop's pickup address, shown on pickup orders. */
+  pickupAddress?: string | null;
 }

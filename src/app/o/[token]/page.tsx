@@ -1,11 +1,11 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import { getStripe } from "@/lib/stripe";
-import { markOrderPaid } from "@/lib/orders/payments";
-import { serializeOrderView, resolveEtransferOption, designMockup } from "@/lib/orders/orderView";
+import { reconcileReturnedSession } from "@/lib/orders/payments";
+import { publicOrderPath } from "@/lib/orders/publicLink";
+import { serializeOrderView, resolveEtransferOption, resolvePickupAddress, designMockup } from "@/lib/orders/orderView";
 import { resolveReadyBy } from "@/lib/orders/turnaroundServer";
 import type { OrderStatus } from "@/lib/db/rows";
 import { OrderView } from "@/components/orders/OrderView";
@@ -160,24 +160,18 @@ export default async function PublicOrderPage({
   const { token } = await params;
   const { session_id, also } = await searchParams;
 
-  let loaded = await loadByToken(token);
+  const loaded = await loadByToken(token);
   if (!loaded) notFound();
 
   // Reconcile-on-return: Stripe redirects here with ?session_id after payment.
-  if (session_id && !loaded.order.paid_at) {
-    const stripe = getStripe();
-    if (stripe) {
-      try {
-        const session = await stripe.checkout.sessions.retrieve(session_id);
-        if (session.metadata?.order_id === loaded.order.id && session.payment_status === "paid") {
-          await markOrderPaid(requireSupabaseServiceClient(), loaded.order.id, session.id, "reconcile", false);
-          const refreshed = await loadByToken(token);
-          if (refreshed) loaded = refreshed;
-        }
-      } catch {
-        // Stale/unknown session, render the order as-is.
-      }
-    }
+  // Then reload on the clean URL: re-reading the order in this same render
+  // returns the memoized unpaid row, so the page would still ask for payment.
+  if (
+    session_id &&
+    !loaded.order.paid_at &&
+    (await reconcileReturnedSession(requireSupabaseServiceClient(), loaded.order.id, session_id))
+  ) {
+    redirect(`${publicOrderPath(token)}${also ? `?also=${encodeURIComponent(also)}` : ""}`);
   }
 
   const view = serializeOrderView(loaded);
@@ -185,10 +179,11 @@ export default async function PublicOrderPage({
   // Resilient to an unmigrated DB: returns null (card only) if 0015's e-transfer
   // columns or the payments settings row are missing. Never throws.
   const service = requireSupabaseServiceClient();
-  const [etransfer, readyBy] = await Promise.all([
+  const [etransfer, readyBy, pickupAddress] = await Promise.all([
     resolveEtransferOption(service),
     // When it will be ready: business days from approval + payment, or a set date.
     resolveReadyBy(service, loaded.order),
+    loaded.order.fulfillment_method === "pickup" ? resolvePickupAddress(service) : null,
   ]);
 
   // Only present right after a multi-design checkout, which links here with the
@@ -237,6 +232,7 @@ export default async function PublicOrderPage({
           }}
           etransfer={etransfer}
           readyBy={readyBy}
+          pickupAddress={pickupAddress}
         />
       </main>
 

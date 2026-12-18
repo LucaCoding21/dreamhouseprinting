@@ -41,6 +41,7 @@ import {
 import { ColourPickerDialog } from "./ColourPickerDialog";
 import { ProductPickerDialog } from "./ProductPickerDialog";
 import { createManualOrderAction, searchCustomersAction } from "./actions";
+import { LeaveGuard, useUnsavedChanges } from "../LeaveGuard";
 import {
   FREEFORM_SIZE,
   MANUAL_ORDER_STATUSES,
@@ -393,15 +394,21 @@ export function NewOrderClient({
   const tax = taxTouched ? num(taxStr) : autoTax;
   const total = roundCents(subtotal + rushAmount + shipping + tax);
   const pieces = items.reduce((sum, it) => sum + itemQty(it), 0);
+  useUnsavedChanges(
+    "new-order",
+    !saving && (!!customer.name.trim() || !!customer.email.trim() || !!customer.phone.trim() || pieces > 0),
+  );
 
   // Everything that still blocks "Create order", in the order the form reads.
   // The button, its caption AND the inline "Required" hints all derive from
   // this one list, so they can never disagree about what is missing.
+  // Email is optional: a walk-in may only leave a phone number. Without one
+  // the order simply sends no emails.
   const emailOk = EMAIL_RE.test(customer.email.trim());
   const missing: MissingField[] = [];
   if (!customer.name.trim()) missing.push({ key: "customerName", label: "customer name" });
-  if (!emailOk) {
-    missing.push({ key: "customerEmail", label: customer.email.trim() ? "a valid customer email" : "customer email" });
+  if (customer.email.trim() && !emailOk) {
+    missing.push({ key: "customerEmail", label: "a valid customer email" });
   }
   if (pieces === 0) {
     missing.push({ key: "qty", label: items.length === 1 ? "a quantity on the item" : "a quantity on at least one item" });
@@ -488,7 +495,7 @@ export function NewOrderClient({
         shipping,
         tax,
         items: payload,
-        sendConfirmation,
+        sendConfirmation: sendConfirmation && emailOk,
       });
       if (res.error || !res.orderId) {
         toast({ title: "Could not create the order", description: res.error, variant: "error" });
@@ -516,6 +523,7 @@ export function NewOrderClient({
 
   return (
     <div className="space-y-6 px-4 py-6 sm:px-8">
+      <LeaveGuard />
       {/* Command header, cloned from the order detail's strip */}
       <div className="space-y-5 rounded-xl border border-dream-line bg-dream-surface p-5 shadow-sm sm:p-6">
         <div className="flex items-center justify-between gap-3">
@@ -607,7 +615,7 @@ export function NewOrderClient({
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Customer</CardTitle>
-              <p className="text-xs text-dream-muted">Who the order is for. Their emails go to this address.</p>
+              <p className="text-xs text-dream-muted">Who the order is for. No email means no order emails.</p>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {linked && (
@@ -637,12 +645,7 @@ export function NewOrderClient({
                   <Input value={customer.phone} onChange={(e) => setCust({ phone: e.target.value })} />
                 </Labeled>
               </div>
-              <Labeled
-                label="Email *"
-                error={
-                  !flag("customerEmail") ? undefined : customer.email.trim() ? "Doesn't look like an email" : "Required"
-                }
-              >
+              <Labeled label="Email" error={flag("customerEmail") ? "Doesn't look like an email" : undefined}>
                 <Input
                   id={fid("customerEmail")}
                   type="email"
@@ -801,7 +804,8 @@ export function NewOrderClient({
                 <Checkbox
                   id="send-confirmation"
                   label="Send confirmation email to customer"
-                  checked={sendConfirmation}
+                  checked={sendConfirmation && emailOk}
+                  disabled={!emailOk}
                   onChange={(e) => setSendConfirmation(e.target.checked)}
                 />
                 <p className="text-xs text-dream-muted">

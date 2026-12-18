@@ -1,19 +1,29 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { quoteJob, MAX_PRINTS } from "@/lib/pricing/quote";
+import { quoteJob, referenceQty, MAX_PRINTS } from "@/lib/pricing/quote";
 import { DECORATION_LABEL, type ProductPricing } from "@/lib/pricing/recipe";
 import type { QuoteDecoration } from "@/lib/db/rows";
 import { hasMinimum, qtyFloor, quantityPresets } from "@/lib/orders/minimum";
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
 
 const QTY_MAX = 1000;
-const DEFAULT_QTY = 25;
 // Round-number chips; the live minimum is put in front of them (see below).
 const BASE_PRESETS = [10, 25, 50, 100, 250];
+
+// The estimate opens by default from lg (desktop has the room and shoppers
+// want the price), and starts folded on phones where Design Now leads.
+const DESKTOP_QUERY = "(min-width: 1024px)";
+function subscribeDesktop(onChange: () => void) {
+  const mq = window.matchMedia(DESKTOP_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+const isDesktopNow = () => window.matchMedia(DESKTOP_QUERY).matches;
+const isDesktopOnServer = () => false;
 
 /**
  * Interactive "Detailed Quote" on the product page (replaces the old static
@@ -50,33 +60,38 @@ export function DetailedQuote({
   // under-quoted exactly those multi-print jobs.
   const [prints, setPrints] = useState<{ id: number; colours: number }[]>([{ id: 0, colours: 1 }]);
   const printSeq = useRef(1);
-  const [qty, setQty] = useState(() => Math.max(DEFAULT_QTY, QTY_MIN));
+  // Opens at the same quantity the shop cards and the price line quote.
+  const refQty = referenceQty(minQty);
+  const [qty, setQty] = useState(() => refQty);
   // Raw text of the number field, so partial edits (clearing, typing "2" then
   // "50") don't get clamped mid-keystroke. qty stays the source of truth.
-  const [qtyText, setQtyText] = useState(() => String(Math.max(DEFAULT_QTY, QTY_MIN)));
-  // The estimate starts collapsed: "Design Now" is the primary path, and the
-  // estimate is an opt-in secondary so the two CTAs don't compete for attention.
-  const [estimateOpen, setEstimateOpen] = useState(false);
+  const [qtyText, setQtyText] = useState(() => String(refQty));
+  // null = not toggled yet: open on desktop, folded on phones. The CSS does
+  // the default (lg: classes below), so the server render already matches
+  // the screen and nothing jumps on hydration.
+  const [estimateToggled, setEstimateToggled] = useState<boolean | null>(null);
+  const desktop = useSyncExternalStore(subscribeDesktop, isDesktopNow, isDesktopOnServer);
+  const estimateOpen = estimateToggled ?? desktop;
 
   const isScreen = decoration === "screen";
   const isPresetQty = PRESETS.includes(qty);
 
   const result = useMemo(
-    () => quoteJob(pricing, { qty, pieces: [{ colour: colourName, size: sizeName, qty }], prints, decoration }),
-    [pricing, qty, colourName, sizeName, prints, decoration],
+    () => quoteJob(pricing, { qty, pieces: [{ colour: colourName, size: sizeName, qty }], prints, decoration }, minQty),
+    [pricing, qty, colourName, sizeName, prints, decoration, minQty],
   );
 
-  // Collapsed-header teaser: the simplest job (one 1-colour print) at 50 pieces,
-  // so the closed card already shows a real number instead of ad copy.
+  // Collapsed-header teaser: the simplest job (one 1-colour print) at the
+  // shop's reference quantity, the same number the shop card shows.
   const teaser = useMemo(
     () =>
       quoteJob(pricing, {
-        qty: 50,
-        pieces: [{ colour: colourName, size: sizeName, qty: 50 }],
+        qty: refQty,
+        pieces: [{ colour: colourName, size: sizeName, qty: refQty }],
         prints: [{ colours: 1 }],
         decoration: decorations[0],
       }),
-    [pricing, colourName, sizeName, decorations],
+    [pricing, colourName, sizeName, decorations, refQty],
   );
 
   const addPrint = () =>
@@ -135,7 +150,7 @@ export function DetailedQuote({
         type="button"
         aria-expanded={estimateOpen}
         aria-controls="instant-estimate-panel"
-        onClick={() => setEstimateOpen((o) => !o)}
+        onClick={() => setEstimateToggled(!estimateOpen)}
         className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-dream-lavender-mist focus-visible:outline-none"
       >
         <span className="flex items-center gap-3">
@@ -164,7 +179,7 @@ export function DetailedQuote({
               Instant quote
             </span>
             <span className="mt-0.5 block text-[14px] text-dream-muted">
-              From {formatCAD(teaser.perUnit)}/unit at 50 pieces
+              From {formatCAD(teaser.perUnit)}/unit at {refQty} pieces
             </span>
           </span>
         </span>
@@ -178,7 +193,7 @@ export function DetailedQuote({
           aria-hidden="true"
           className={cn(
             "h-5 w-5 shrink-0 text-dream-purple transition-transform duration-300",
-            estimateOpen && "rotate-180",
+            estimateToggled === null ? "lg:rotate-180" : estimateToggled && "rotate-180",
           )}
         >
           <path d="m6 9 6 6 6-6" />
@@ -189,7 +204,11 @@ export function DetailedQuote({
         id="instant-estimate-panel"
         className={cn(
           "grid transition-[grid-template-rows] duration-300 ease-out",
-          estimateOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+          estimateToggled === null
+            ? "grid-rows-[0fr] lg:grid-rows-[1fr]"
+            : estimateToggled
+              ? "grid-rows-[1fr]"
+              : "grid-rows-[0fr]",
         )}
       >
       <div className="overflow-hidden">
@@ -360,10 +379,14 @@ export function DetailedQuote({
               {formatCAD(result.perUnit)}
               <span className="ml-1 text-sm font-semibold text-dream-purple-dark/60">/unit</span>
             </p>
-            <p className="mt-1.5 flex h-5 items-center gap-1.5 text-[12px]">
+            {/* The struck price is the smallest order anyone can place
+                (anchorQty), never a quantity below the minimum. */}
+            <p className="mt-1.5 flex h-5 items-center gap-1.5 whitespace-nowrap text-[12px]">
               {result.discountPct > 0 && (
                 <>
-                  <span className="text-dream-muted line-through">{formatCAD(result.anchorPerUnit)}</span>
+                  <span className="text-dream-muted">
+                    <span className="line-through">{formatCAD(result.anchorPerUnit)}</span> at {result.anchorQty}
+                  </span>
                   <span className="rounded-full bg-dream-sun px-1.5 py-px font-bold text-dream-ink">
                     Save {result.discountPct}%
                   </span>
@@ -383,8 +406,15 @@ export function DetailedQuote({
         </div>
       </div>
 
+      <Link
+        href={designHref}
+        className="rough-pill rough-pill-filled inline-flex items-center justify-center px-7 py-3.5 font-display text-base font-bold text-white transition-transform hover:-translate-y-0.5"
+      >
+        Design this
+      </Link>
+
       {/* Estimate note. Short enough to hold one line on a phone. */}
-      <p className="text-center text-[12px] text-dream-muted sm:text-[14px]">
+      <p className="-mt-2 text-center text-[12px] text-dream-muted sm:text-[14px]">
         Estimate only · free art proof before we print.
       </p>
       </div>

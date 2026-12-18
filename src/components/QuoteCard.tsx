@@ -24,6 +24,7 @@ import {
 import { hasMinimum, isUnderMinimum, minimumOrderMessage, qtyFloor } from "@/lib/orders/minimum";
 import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
 import {
+  QUICK_QUOTE_BLANKS,
   calculateQuoteForPrints,
   roundDisplayPrice,
   type PricedProduct,
@@ -447,11 +448,14 @@ export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
     setTouchedNext(true);
     if (!canAdvance) return;
     setTouchedNext(false);
+    // A skipped-file note belongs to the artwork step; don't carry it along.
+    setFileNote(null);
     setStep((s) => Math.min(2, s + 1) as StepIndex);
   };
 
   const onBack = () => {
     setTouchedNext(false);
+    setFileNote(null);
     if (step === 0) {
       // First form step, step back to the calculator.
       editSelection();
@@ -688,12 +692,14 @@ export default function QuoteCard({ pricing }: { pricing: QuickQuotePricing }) {
                 </div>
               )}
 
-              <p className="mt-6 text-center text-[14px] text-dream-ink-soft">
-                Have a quote from{" "}
-                <span className="font-semibold text-dream-ink">Get Bold</span> or{" "}
-                <span className="font-semibold text-dream-ink">Coastal Reign</span>?
-                Add it on the last step for Julian&apos;s price match.
-              </p>
+              {step < 2 && (
+                <p className="mt-6 text-center text-[14px] text-dream-ink-soft">
+                  Have a quote from{" "}
+                  <span className="font-semibold text-dream-ink">Get Bold</span> or{" "}
+                  <span className="font-semibold text-dream-ink">Coastal Reign</span>?
+                  Add it on the last step for Julian&apos;s price match.
+                </p>
+              )}
 
               {/* Sticky action bar, keeps the locked-in price and the primary
                   CTA glued to the bottom of the screen through every step.
@@ -931,6 +937,7 @@ function Calculator({
             printCount={prints.length}
             isContact={isContact}
             onLockIn={onLockIn}
+            blankLabel={calcProduct === "other" ? undefined : QUICK_QUOTE_BLANKS[calcProduct].label}
           />
         </div>
 
@@ -1198,12 +1205,15 @@ function PriceCard({
   printCount,
   isContact,
   onLockIn,
+  blankLabel,
 }: {
   perUnit: number;
   quantity: number;
   printCount: number;
   isContact: boolean;
   onLockIn: () => void;
+  /** The blank the estimate is priced on, e.g. "Gildan 5000". */
+  blankLabel?: string;
 }) {
   const minQty = useMinimumOrder();
   if (isContact) {
@@ -1239,7 +1249,7 @@ function PriceCard({
       <div className="flex flex-col gap-0.5">
         <span className="text-[14px] font-medium text-dream-ink/70">Final quote may vary</span>
         <span className="text-[14px] font-medium text-dream-ink/70">
-          Estimated price
+          Estimated price{blankLabel ? `, ${blankLabel}` : ""}
         </span>
       </div>
       {/* Everything under the caption sits flush right, on every width: the
@@ -1326,7 +1336,7 @@ function SuccessCard() {
       </h2>
       <p className="mt-4 text-base sm:text-lg text-dream-ink-soft">
         Julian will get back to you within{" "}
-        <span className="font-semibold text-dream-ink">24 hours</span> with your quote.
+        <span className="font-semibold text-dream-ink">one business day</span> with your quote.
       </p>
     </div>
   );

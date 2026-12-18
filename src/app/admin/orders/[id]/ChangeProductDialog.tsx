@@ -109,7 +109,12 @@ export function ChangeProductDialog({
 
   return (
     <>
-      <button type="button" onClick={openDialog} className="text-sm font-medium text-dream-purple hover:underline">
+      {/* Padding + negative margin: a thumb-sized target on phones, same layout. */}
+      <button
+        type="button"
+        onClick={openDialog}
+        className="text-sm font-medium text-dream-purple hover:underline max-sm:-my-2 max-sm:py-2"
+      >
         {colourOnly ? "Change colour" : "Change product"}
       </button>
 

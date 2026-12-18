@@ -153,12 +153,14 @@ export default function HowItWorks() {
               {/* In the 2-col band (sm to lg) the authored 450-520px dogs sit
                   in ~256-450px columns, so cap them at 42vw there; base and
                   lg+ keep the authored width (the lg overlap is intentional). */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              {/* next/image (lazy by default) serves these 1344px art files
+                  resized for the slot instead of ~700 KB of originals. */}
+              <Image
                 src={step.dog}
                 alt={step.dogAlt}
-                loading="lazy"
-                decoding="async"
+                width={1344}
+                height={828}
+                sizes="(min-width: 1024px) 520px, (min-width: 640px) 42vw, 520px"
                 className="relative z-10 h-auto w-[var(--dog-w)] max-w-none shrink-0 sm:w-[min(var(--dog-w),42vw)] lg:w-[var(--dog-w)]"
                 style={{ "--dog-w": step.dogWidth } as CSSProperties}
               />

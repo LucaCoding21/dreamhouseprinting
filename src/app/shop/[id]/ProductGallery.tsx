@@ -11,6 +11,9 @@ import { SizeGuideModal } from "@/components/storefront/SizeGuideModal";
 import { swatchStyle, sortColours } from "@/lib/swatch";
 import type { ProductColourJson, ProductSizeJson } from "@/lib/db/rows";
 import type { ProductPricing } from "@/lib/pricing/recipe";
+import { referenceQty, shopUnitPrice } from "@/lib/pricing/quote";
+import { formatCAD } from "@/lib/money";
+import { useMinimumOrder } from "@/lib/orders/MinimumOrderContext";
 
 /** Swatches shown before "Show all colours" is tapped (~2 rows on a phone). */
 const COLLAPSED_COLOURS = 16;
@@ -32,7 +35,6 @@ export function ProductGallery({
   productId,
   ssStyleId,
   brand,
-  sku,
   name,
   colours: coloursProp,
   sizes,
@@ -46,7 +48,6 @@ export function ProductGallery({
   /** S&S styleID, for the live size-guide lookup. Null for non-S&S products. */
   ssStyleId: string | null;
   brand: string | null;
-  sku: string | null;
   name: string;
   colours: ProductColourJson[];
   sizes: ProductSizeJson[];
@@ -245,20 +246,17 @@ export function ProductGallery({
 
       {/* Right: details */}
       <div className="flex min-w-0 flex-col gap-7">
-        {/* 1, Identity: brand/sku, then the product name as the clear primary */}
+        {/* 1, Identity: brand, then the product name as the clear primary */}
         <div>
-          {(brand || sku) && (
-            <p className="flex items-center gap-2 text-[12px] sm:text-[14px] font-medium uppercase tracking-wide text-dream-muted lg:font-semibold">
-              {brand && <span>{brand}</span>}
-              {brand && sku && (
-                <span aria-hidden="true" className="text-dream-faint">/</span>
-              )}
-              {sku && <span className="font-medium normal-case tracking-normal text-dream-faint">SKU {sku}</span>}
+          {brand && (
+            <p className="text-[12px] sm:text-[14px] font-medium uppercase tracking-wide text-dream-muted lg:font-semibold">
+              {brand}
             </p>
           )}
           <h1 className="mt-1.5 font-display text-2xl font-bold leading-tight text-dream-ink sm:text-4xl">
             {name}
           </h1>
+          {pricing && <PriceLine pricing={pricing} colourName={colours[selectedColour]?.name} />}
         </div>
 
         {/* 2, Options: colour + size, grouped tightly with matching labels */}
@@ -443,8 +441,7 @@ export function ProductGallery({
               return (
                 <p>
                   A custom-ready blank, decorated in-house. Choose your colour and
-                  sizes, then add artwork in the designer. Screenprint,
-                  embroidery, or DTF depending on the piece.
+                  sizes, then add artwork in the designer.
                 </p>
               );
             })()}
@@ -524,4 +521,23 @@ function sizeLabel(name: string | undefined): string {
   if (!name) return "";
   if (/^one\s*size$/i.test(name.trim())) return "OS";
   return name;
+}
+
+/**
+ * The price under the title, so nobody has to open the estimate to see one:
+ * one 1-colour print at the shop's reference quantity, the same number the
+ * shop card shows for this colour.
+ */
+function PriceLine({ pricing, colourName }: { pricing: ProductPricing; colourName?: string }) {
+  const minQty = useMinimumOrder();
+  const qty = referenceQty(minQty);
+  const unit = shopUnitPrice(pricing, qty, colourName);
+  if (!unit) return null;
+  return (
+    <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5 text-[14px] text-dream-muted">
+      <span>From</span>
+      <span className="font-display text-2xl font-bold text-dream-purple-dark">{formatCAD(unit)}</span>
+      <span>/unit at {qty} pieces, 1-colour print</span>
+    </p>
+  );
 }

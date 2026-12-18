@@ -4,13 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import {
-  STATUS_META,
-  TRACKER_STAGES,
-  isBackwardStatus,
-  stageTargetStatus,
-  statusStageIndex,
-} from "@/lib/orderStatus";
+import { STATUS_META, TRACKER_STAGES, stageTargetStatus, statusStageIndex } from "@/lib/orderStatus";
 import { setOrderStatusAction } from "../actions";
 import { StatusChangeConfirm } from "./StatusChangeConfirm";
 import { LBL, useOrderAction, type Detail } from "./shared";
@@ -19,7 +13,8 @@ import type { OrderStatus, PaymentStatus } from "@/lib/db/rows";
 /**
  * Order total, payment, and the stage stepper. The stepper is the click-to-move
  * pipeline: any stage can be picked, forwards or backwards (a reprint means
- * going back to production or the proof), with backward moves confirmed first.
+ * going back to production or the proof). Every move confirms first, since one
+ * stray tap on a phone could otherwise email the customer a promise.
  */
 export function OrderStatusStrip({ detail, canEdit }: { detail: Detail; canEdit: boolean }) {
   const { order } = detail;
@@ -50,12 +45,7 @@ export function OrderStatusStrip({ detail, canEdit }: { detail: Detail; canEdit:
     payment === "paid_in_full" ? "success" : payment.startsWith("deposit") ? "info" : payment === "refunded" ? "neutral" : "warn";
 
   function move(target: OrderStatus) {
-    if (target === status) return;
-    if (isBackwardStatus(status, target)) {
-      setConfirmTo(target);
-      return;
-    }
-    run(() => setOrderStatusAction(order.id, target), "Status updated");
+    if (target !== status) setConfirmTo(target);
   }
 
   return (
@@ -158,7 +148,7 @@ export function OrderStatusStrip({ detail, canEdit }: { detail: Detail; canEdit:
 
       {canEdit && (
         <p className="mt-4 text-center text-xs text-dream-faint">
-          Click any stage to move the order there. Going back (a reprint, a redo) asks first.
+          Tap a stage to move the order there.
         </p>
       )}
 
@@ -167,11 +157,16 @@ export function OrderStatusStrip({ detail, canEdit }: { detail: Detail; canEdit:
         onOpenChange={(o) => !o && setConfirmTo(null)}
         from={status}
         to={confirmTo}
+        detail={detail}
         pending={pending}
-        onConfirm={() => {
+        onConfirm={({ silent }) => {
           const target = confirmTo;
           if (!target) return;
-          run(() => setOrderStatusAction(order.id, target), "Status updated", () => setConfirmTo(null));
+          run(
+            () => setOrderStatusAction(order.id, target, false, { silent }),
+            silent ? "Status updated, no email sent" : "Status updated",
+            () => setConfirmTo(null),
+          );
         }}
       />
     </div>

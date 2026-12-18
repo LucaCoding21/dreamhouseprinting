@@ -113,7 +113,10 @@ export default function HowToOrderSteps() {
               // outranked the mobile menu sheet (z-40), so a tapped card
               // rendered on top of the open menu. The raised value stays under
               // the nav's z-50 so a card can't cover the header either.
-              className={`relative w-full max-w-full shrink-0 [transform:none] sm:w-[290px] lg:z-[var(--z)] lg:w-[410px] lg:[transform:rotate(var(--r))_translateY(var(--ty))] ${
+              // At lg the four cards share the row: 410px each only fits from
+              // ~1650px, so below that they shrink to (row + 3 overlaps) / 4
+              // instead of running off both edges of the screen.
+              className={`relative w-full max-w-full shrink-0 [transform:none] sm:w-[290px] lg:z-[var(--z)] lg:w-[min(410px,calc((100vw-5rem+6rem)/4))] lg:[transform:rotate(var(--r))_translateY(var(--ty))] ${
                 i === 0 ? "" : "lg:-ml-8"
               }`}
               style={
@@ -126,7 +129,7 @@ export default function HowToOrderSteps() {
             >
               <Reveal variant="pop" delay={i * 130}>
               <div
-                className={`relative flex min-h-0 cursor-pointer flex-col items-center rounded-[28px] px-6 pb-6 pt-6 text-center sm:min-h-[360px] sm:px-8 sm:pb-10 sm:pt-9 shadow-[7px_7px_0_0_rgba(27,20,88,0.9)] transition-[transform,box-shadow] duration-100 active:translate-x-[4px] active:translate-y-[4px] active:shadow-[3px_3px_0_0_rgba(27,20,88,0.9)] ${step.cardClass}`}
+                className={`relative flex min-h-0 cursor-pointer flex-col items-center rounded-[28px] px-6 pb-6 pt-6 text-center sm:min-h-[360px] sm:px-8 lg:px-6 xl:px-8 sm:pb-10 sm:pt-9 shadow-[7px_7px_0_0_rgba(27,20,88,0.9)] transition-[transform,box-shadow] duration-100 active:translate-x-[4px] active:translate-y-[4px] active:shadow-[3px_3px_0_0_rgba(27,20,88,0.9)] ${step.cardClass}`}
               >
                 {/* Carved step numeral, bleeds off the bottom-left corner. It
                     lives in its own clip layer so only the numeral is clipped to
@@ -145,7 +148,7 @@ export default function HowToOrderSteps() {
                 {/* Content sits above the carved numeral, centred. */}
                 <div className="relative z-10 flex flex-1 flex-col items-center">
                   {/* Title, the dominant element. */}
-                  <h3 className={`font-daruma text-[30px] leading-[0.95] tracking-tight sm:text-[38px] lg:whitespace-nowrap lg:text-[27px] ${step.titleClass}`}>
+                  <h3 className={`font-daruma text-[30px] leading-[0.95] tracking-tight sm:text-[38px] lg:whitespace-nowrap lg:text-[clamp(20px,1.85vw,27px)] ${step.titleClass}`}>
                     {step.title}
                   </h3>
 

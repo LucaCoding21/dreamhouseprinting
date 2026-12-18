@@ -8,39 +8,31 @@ import { archivo, darumadrop, inter, lilitaOne } from "@/lib/fonts";
 
 const GA_MEASUREMENT_ID = "G-1X4CV46YY4";
 
-const homeTitle = "Custom Screen Printing & Embroidery in Vancouver | Dreamhouse";
-const homeDescription =
-  "Vancouver screen printing and embroidery shop for custom t shirts, hoodies, and team apparel. Upload your design and get a quote within one business day.";
-const homeImage = "/dreamhouse-printing-vancouver.webp";
-const homeImageAlt =
-  "Dreamhouse Printing home page showing custom screen printed t-shirt, hat, sweatshirt, and tote bag";
+// Site-wide defaults only. The home page sets its own title, description,
+// canonical and share card (app/page.tsx); a canonical here would be inherited
+// by every page that doesn't set one and tell Google they all duplicate "/".
+const siteName = "Dreamhouse Printing";
+const defaultImage = "/dreamhouse-printing-vancouver.webp";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.dreamhouseprinting.com"),
-  title: homeTitle,
-  description: homeDescription,
-  alternates: {
-    canonical: "/",
-  },
+  title: siteName,
+  description:
+    "Custom screen printing and embroidery in Vancouver for t-shirts, hoodies, hats and totes.",
   verification: {
     other: {
       "msvalidate.01": "27A83B2C9B2565EDD432463C6D609049",
     },
   },
   openGraph: {
-    title: homeTitle,
-    description: homeDescription,
-    url: "/",
-    siteName: "Dreamhouse Printing",
+    siteName,
     type: "website",
     locale: "en_CA",
-    images: [{ url: homeImage, width: 1200, height: 657, alt: homeImageAlt }],
+    images: [{ url: defaultImage, width: 1200, height: 657, alt: "Dreamhouse Printing, custom apparel printed in Vancouver" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: homeTitle,
-    description: homeDescription,
-    images: [homeImage],
+    images: [defaultImage],
   },
 };
 

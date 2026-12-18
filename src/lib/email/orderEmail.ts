@@ -43,6 +43,11 @@ export const COMMON_TEMPLATE_VARIABLES: TemplateVariable[] = [
   { name: "trackingLine", description: "\"Track it: <number>\" once tracking is entered, otherwise blank", sample: "Track it: 1Z999AA10123456784" },
   { name: "pickupLocation", description: "Pickup location from the shipping settings", sample: "Vancouver, BC" },
   {
+    name: "pickupAddress",
+    description: "The shop's pickup address from Settings. Added automatically to the ready-for-pickup email when the template doesn't use it",
+    sample: "123 Main St, Vancouver, BC",
+  },
+  {
     name: "readyBy",
     description:
       "When it will be ready, as a sentence: the business-day rule before approval and payment, the real dates after. Added automatically to the confirmation, proof, payment and production emails when the template doesn't use it",

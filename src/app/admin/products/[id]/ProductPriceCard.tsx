@@ -20,6 +20,7 @@ import {
   type ProductPricing,
 } from "@/lib/pricing/recipe";
 import type { QuoteDecoration } from "@/lib/db/rows";
+import { PRICE_LIMITS, outsideLimit } from "@/lib/pricing/priceGuards";
 
 /** Quantities shown in the price table, including the two the shop quotes most. */
 const PREVIEW_QTYS = [20, 50, 100, 250];
@@ -51,8 +52,11 @@ export function ownPricingOf(price: PriceDraft, recipe: PricingRecipe): OwnPrici
 
 export function priceProblem(price: PriceDraft): string | null {
   if (!price.isOwn) return null;
-  if (price.extra.trim() && !Number.isFinite(num(price.extra))) return "Add or take off needs a number.";
-  return problemWith(price.numbers);
+  if (price.extra.trim()) {
+    const p = outsideLimit("Add or take off", num(price.extra), PRICE_LIMITS.extra, "$");
+    if (p) return p;
+  }
+  return problemWith(price.numbers)?.replace("Shirt markup", "Markup") ?? null;
 }
 
 export function ProductPriceCard({

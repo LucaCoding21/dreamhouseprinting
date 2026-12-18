@@ -32,6 +32,9 @@ export default async function AdminOrdersPage({
     salesRep: o.order.sales_rep,
     customerName: o.customerName,
     customerEmail: o.customerEmail,
+    // Search by phone or city too, so a phone call finds the order in one field.
+    customerPhone: ((o.order.shipping_address ?? {}) as { phone?: string }).phone ?? null,
+    city: ((o.order.shipping_address ?? {}) as { city?: string }).city ?? null,
     pieces: o.pieces,
     total: o.total,
     mockups: o.mockups.slice(0, 3),

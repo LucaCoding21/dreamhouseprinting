@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getUser, requirePermission, STAFF_PERMISSIONS, type StaffPermission } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
+import { PERMISSION_NEEDS } from "@/components/admin/adminNav";
 
 export interface StaffInput {
   role: "staff" | "staff_admin";
@@ -10,7 +11,15 @@ export interface StaffInput {
   permissions: StaffPermission[];
 }
 
-const cleanPermissions = (p: StaffPermission[]) => STAFF_PERMISSIONS.filter((x) => p.includes(x));
+/** Known flags only, plus whatever a ticked one needs (editing orders needs seeing them). */
+const cleanPermissions = (p: StaffPermission[]) => {
+  const wanted = new Set(p.filter((x) => STAFF_PERMISSIONS.includes(x)));
+  for (const x of [...wanted]) {
+    const needs = PERMISSION_NEEDS[x];
+    if (needs) wanted.add(needs);
+  }
+  return STAFF_PERMISSIONS.filter((x) => wanted.has(x));
+};
 
 /** Admins left after a change, so the shop can never lock itself out. */
 async function adminsBesides(id: string): Promise<number> {
@@ -30,7 +39,7 @@ async function adminsBesides(id: string): Promise<number> {
  */
 export async function addStaffAction(
   input: StaffInput & { email: string; name: string; password: string },
-): Promise<{ ok?: boolean; error?: string }> {
+): Promise<{ ok?: boolean; error?: string; id?: string }> {
   await requirePermission("staff.manage");
   const service = requireSupabaseServiceClient();
   const email = input.email.trim().toLowerCase();
@@ -61,7 +70,7 @@ export async function addStaffAction(
     .eq("id", id);
   if (error) return { error: error.message };
   revalidatePath("/admin/settings");
-  return { ok: true };
+  return { ok: true, id };
 }
 
 export async function updateStaffAction(id: string, input: StaffInput): Promise<{ ok?: boolean; error?: string }> {

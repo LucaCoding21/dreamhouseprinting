@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useId, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   DecorationNumbers,
@@ -36,12 +36,17 @@ import {
   type PricingRecipe,
 } from "@/lib/pricing/recipe";
 import type { QuoteDecoration } from "@/lib/db/rows";
+import type { PriceImpact } from "@/lib/pricing/priceGuards";
+import { PriceConfirmDialog } from "@/components/admin/PriceConfirmDialog";
+import { useUnsavedGuard } from "@/components/admin/useUnsavedGuard";
 import { updatePricingRecipeAction } from "./actions";
 import { PriceChart } from "./PriceChart";
 
 export interface CheckerProduct extends PriceSource {
   id: string;
   name: string;
+  /** Decorations it is sold with. Absent = all of them. */
+  allowed?: QuoteDecoration[];
 }
 
 const PRESETS = [20, 50, 100, 250];
@@ -66,26 +71,26 @@ export function PricesTab({ recipe, products }: { recipe: PricingRecipe; product
   const [draft, setDraft] = useState(() => toDraft(recipe));
   const [saved, setSaved] = useState(recipe);
   const [decoration, setDecoration] = useState<QuoteDecoration>("screen");
+  const [confirm, setConfirm] = useState<PriceImpact | null>(null);
 
   const live = useMemo(() => fromDraft(draft), [draft]);
   const problem = problemWith(draft);
   const dirty = problem !== null || JSON.stringify(live) !== JSON.stringify(saved);
+  // Leaving with unsaved numbers (closing the tab or clicking away) asks first.
+  const guard = useUnsavedGuard(() => dirty);
 
-  // Closing the tab on unsaved numbers asks first.
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
-  function save() {
+  function save(confirmed = false) {
     if (problem) {
       toast({ title: "Not saved", description: problem, variant: "error" });
       return;
     }
     startSave(async () => {
-      const res = await updatePricingRecipeAction(live);
+      const res = await updatePricingRecipeAction(live, { confirmed });
+      if (res.confirm) {
+        setConfirm(res.confirm);
+        return;
+      }
+      setConfirm(null);
       if (res.error) {
         toast({ title: "Not saved", description: res.error, variant: "error" });
         return;
@@ -118,7 +123,7 @@ export function PricesTab({ recipe, products }: { recipe: PricingRecipe; product
         <div className="min-w-0 lg:order-1">
           <Numbers draft={draft} onChange={setDraft} decoration={decoration} onDecoration={setDecoration}>
             <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={save} loading={saving} disabled={!dirty} className="w-full sm:w-auto">
+              <Button onClick={() => save()} loading={saving} disabled={!dirty} className="w-full sm:w-auto">
                 Save prices
               </Button>
               <span className="text-sm text-dream-muted" role="status">
@@ -128,6 +133,8 @@ export function PricesTab({ recipe, products }: { recipe: PricingRecipe; product
           </Numbers>
         </div>
       </div>
+      <PriceConfirmDialog impact={confirm} saving={saving} onCancel={() => setConfirm(null)} onConfirm={() => save(true)} />
+      {guard.dialog}
     </div>
   );
 }
@@ -203,7 +210,8 @@ function Checker({
 
   const product = options.find((p) => p.id === productId) ?? options[0];
   const qty = whole(qtyText);
-  const pricing = productPricing(product, recipe, [decoration]);
+  const sold = !product.allowed || product.allowed.includes(decoration);
+  const pricing = sold ? productPricing(product, recipe, [decoration]) : null;
   const job = { qty, prints, decoration };
   const price = pricing ? priceJob(pricing, job) : null;
   const isScreen = decoration === "screen";
@@ -370,7 +378,9 @@ function Checker({
         </>
       ) : (
         <p className="mt-5 rounded-xl border border-dashed border-dream-line-strong p-4 text-sm text-dream-muted">
-          {isDecorationPriced(recipe.decorations[decoration])
+          {!sold
+            ? `${product.name} isn't sold with ${DECORATION_LABEL[decoration]}.`
+            : isDecorationPriced(recipe.decorations[decoration])
             ? "This product has no blank cost yet."
             : `Add your ${DECORATION_LABEL[decoration]} numbers to see a price. Customers can't pick it until then.`}
         </p>

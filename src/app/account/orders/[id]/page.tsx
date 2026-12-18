@@ -1,10 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getMyOrder } from "@/lib/db/orders";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import { getStripe } from "@/lib/stripe";
-import { markOrderPaid } from "@/lib/orders/payments";
-import { serializeOrderView, resolveEtransferOption, customerNoteFrom } from "@/lib/orders/orderView";
+import { reconcileReturnedSession } from "@/lib/orders/payments";
+import { serializeOrderView, resolveEtransferOption, resolvePickupAddress, customerNoteFrom } from "@/lib/orders/orderView";
 import { OrderView } from "@/components/orders/OrderView";
 import { resolveReadyBy } from "@/lib/orders/turnaroundServer";
 import { LatestMessageBanner } from "@/components/orders/LatestMessageBanner";
@@ -23,26 +22,19 @@ export default async function OrderDetailPage({
   const { id } = await params;
   const { placed, session_id } = await searchParams;
 
-  let detail = await getMyOrder(id);
+  const detail = await getMyOrder(id);
   if (!detail) notFound();
 
   // Belt-and-braces reconcile: Stripe's success_url points at /o/{token}, so a
   // logged-in customer paying rarely lands here with a session_id, but if they
-  // do, settle the order before render (revalidate=false: illegal in render).
-  if (session_id && !detail.order.paid_at) {
-    const stripe = getStripe();
-    if (stripe) {
-      try {
-        const session = await stripe.checkout.sessions.retrieve(session_id);
-        if (session.metadata?.order_id === detail.order.id && session.payment_status === "paid") {
-          await markOrderPaid(requireSupabaseServiceClient(), detail.order.id, session.id, "reconcile", false);
-          const refreshed = await getMyOrder(id);
-          if (refreshed) detail = refreshed;
-        }
-      } catch {
-        // Stale/unknown session, ignore, show the order as-is.
-      }
-    }
+  // do, settle the order, then reload on the clean URL (a re-read in this
+  // render would return the memoized unpaid row).
+  if (
+    session_id &&
+    !detail.order.paid_at &&
+    (await reconcileReturnedSession(requireSupabaseServiceClient(), detail.order.id, session_id))
+  ) {
+    redirect(`/account/orders/${id}`);
   }
 
   const { order, lineItems, designs, proofs } = detail;
@@ -57,14 +49,15 @@ export default async function OrderDetailPage({
   // Only the `customer` key is extracted, the internal keys never leave this
   // function.
   const activityClient = requireSupabaseServiceClient();
-  const [{ data: activity }, etransfer, { data: noteRow }, readyBy] = await Promise.all([
+  const [{ data: activity }, etransfer, { data: noteRow }, readyBy, pickupAddress] = await Promise.all([
     activityClient.from("order_activity").select("*").eq("order_id", order.id).order("created_at", { ascending: false }),
     // Resilient to an unmigrated DB: null (card only) if 0015's e-transfer columns
     // or the payments settings row are missing. Never throws.
     resolveEtransferOption(activityClient),
     activityClient.from("orders").select("production_notes").eq("id", order.id).maybeSingle(),
-    // The RLS read above doesn't select the turnaround columns; this reads them.
+    // When it will be ready: business days from approval + payment, or a set date.
     resolveReadyBy(activityClient, order),
+    order.fulfillment_method === "pickup" ? resolvePickupAddress(activityClient) : null,
   ]);
 
   const view = serializeOrderView({
@@ -141,6 +134,7 @@ export default async function OrderDetailPage({
         }}
         etransfer={etransfer}
         readyBy={readyBy}
+        pickupAddress={pickupAddress}
       />
     </div>
   );

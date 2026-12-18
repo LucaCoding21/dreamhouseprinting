@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission, getProfile, hasPermission } from "@/lib/auth";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { sendOrderStatusEmail, sendOrderEmail, sendOrderCommentEmail } from "@/lib/notify";
+import { inBackground } from "@/lib/background";
 import { ensureCheckoutSession, expireOpenCheckoutSession, markOrderPaid } from "@/lib/orders/payments";
 import type { Json, Database } from "@/lib/db/types";
 import type {
@@ -21,6 +22,8 @@ import { mergeAddonSettings, lineAddonTotal } from "@/lib/addonSettings";
 import { resolveDiscount, type DiscountType } from "@/lib/pricing/discount";
 import { calcTax } from "@/lib/pricing/tax";
 import { isBackwardStatus } from "@/lib/orderStatus";
+import { statusMoveTemplate } from "@/lib/orders/statusEmail";
+import { STALE_ORDER_ERROR, detailsVersion, lineVersion, pricingVersion } from "@/lib/orders/orderVersion";
 import { readTurnaroundColumns, syncProductionClock, writeTurnaround } from "@/lib/orders/turnaroundServer";
 import {
   MAX_TURNAROUND_DAYS,
@@ -74,7 +77,8 @@ function revalidateOrder(id: string) {
 /**
  * Apply a status transition: update, clear stale hold note, log, email. Returns
  * an error string or null. `silent` does everything except the customer email
- * (Julian sometimes sends the link himself).
+ * (Julian sometimes sends the link himself). Which email a move sends is
+ * statusMoveTemplate's call, the same one the admin confirm dialog previews.
  */
 async function applyStatus(
   service: ReturnType<typeof requireSupabaseServiceClient>,
@@ -98,7 +102,9 @@ async function applyStatus(
   const backwards = isBackwardStatus(prevStatus, status);
   await logActivity(service, orderId, "status_change", { from: prevStatus, to: status, backwards });
   if (backwards) await logActivity(service, orderId, "status_reverted", { from: prevStatus, to: status });
-  if (!options.silent) await sendOrderStatusEmail(orderId, status);
+  if (!options.silent && statusMoveTemplate(prevStatus, status)) {
+    inBackground("status email", () => sendOrderStatusEmail(orderId, status));
+  }
   return null;
 }
 
@@ -119,7 +125,7 @@ async function linesMissingProof(
   orderId: string
 ): Promise<string[]> {
   const [{ data: lines }, { data: proofs }] = await Promise.all([
-    service.from("line_items").select("id, product_name").eq("order_id", orderId).order("created_at"),
+    service.from("line_items").select("id, product_name, colour").eq("order_id", orderId).order("created_at"),
     service.from("proofs").select("line_item_id").eq("order_id", orderId).eq("status", "pending"),
   ]);
   if (!lines?.length) return [];
@@ -128,8 +134,13 @@ async function linesMissingProof(
   if (lines.length === 1 && pending.some((p) => !p.line_item_id)) return [];
 
   const covered = new Set(pending.map((p) => p.line_item_id).filter(Boolean) as string[]);
+  // Colour first: two colourways of one garment are otherwise the same name.
   return lines
-    .map((li, i) => ({ li, name: li.product_name?.trim() || `Item ${i + 1}` }))
+    .map((li, i) => {
+      const colour = ((li.colour ?? {}) as { name?: string }).name?.trim();
+      const name = li.product_name?.trim() || `Item ${i + 1}`;
+      return { li, name: colour ? `${colour} ${name}` : name };
+    })
     .filter(({ li }) => !covered.has(li.id))
     .map(({ name }) => name);
 }
@@ -247,13 +258,13 @@ export async function sendForApprovalAction(
 
   const resent = prev.status === "proof_ready";
   if (resent) {
-    if (!silent) await sendOrderStatusEmail(orderId, "proof_ready", notes);
+    if (!silent) inBackground("proof email", () => sendOrderStatusEmail(orderId, "proof_ready", notes));
   } else {
     // applyStatus's own email can't carry the message, so it stays quiet and
     // the email goes out here instead.
     const err = await applyStatus(service, orderId, "proof_ready", prev.status, { silent: true });
     if (err) return { error: err };
-    if (!silent) await sendOrderStatusEmail(orderId, "proof_ready", notes);
+    if (!silent) inBackground("proof email", () => sendOrderStatusEmail(orderId, "proof_ready", notes));
   }
 
   // approval_sent is admin-only (deliberately NOT in the customer-visible
@@ -265,10 +276,16 @@ export async function sendForApprovalAction(
   return { ok: true, resent };
 }
 
-/** Statuses from which saving a tracking number auto-advances a ship order to "shipped". */
-const SHIP_ON_TRACKING = new Set<string>([
-  "submitted", "in_review", "proof_ready", "changes_requested", "approved", "in_production", "quality_check",
-]);
+/**
+ * Does saving a tracking number also mark this ship order shipped? Only once
+ * the job is printing (or approved AND paid): before that a number is just
+ * saved, so a typo'd order can't email "has shipped" with no proof or payment.
+ * Mirrored client-side by shipsOnTracking in [id]/shared.ts.
+ */
+function shipsOnTracking(o: { status: string; paid_at: string | null; fulfillment_method: string | null }): boolean {
+  if (o.fulfillment_method !== "ship") return false;
+  return o.status === "in_production" || o.status === "quality_check" || (o.status === "approved" && !!o.paid_at);
+}
 
 export async function setPaymentStatusAction(
   orderId: string,
@@ -405,7 +422,7 @@ export async function addOrderNoteAction(
   // A customer-visible comment reaches the customer's inbox too, with a link
   // back to their order page. Internal notes stay internal.
   if (visibility === "customer") {
-    await sendOrderCommentEmail(orderId, text);
+    inBackground("comment email", () => sendOrderCommentEmail(orderId, text));
   }
   revalidateOrder(orderId);
   return { ok: true };
@@ -429,7 +446,9 @@ export async function updateOrderPricingAction(
     adjustments?: PriceAdjustment[];
   },
   /** Required to edit a PAID order's pricing, the UI confirms first. */
-  confirmed = false
+  confirmed = false,
+  /** pricingVersion of the pricing the edit started from; a mismatch is refused. */
+  baseVersion?: string
 ): Promise<{ ok?: boolean; error?: string }> {
   await requirePermission("orders.pricing");
   const service = requireSupabaseServiceClient();
@@ -445,7 +464,8 @@ export async function updateOrderPricingAction(
     return { error: "Every discount or fee needs a number." };
   }
 
-  const { data: order } = await service.from("orders").select("paid_at").eq("id", orderId).single();
+  const { data: order } = await service.from("orders").select("paid_at, pricing").eq("id", orderId).single();
+  if (baseVersion && order && pricingVersion(order.pricing) !== baseVersion) return { error: STALE_ORDER_ERROR };
   if (order?.paid_at && !confirmed) {
     return { error: "This order is already paid. Confirm before changing its pricing." };
   }
@@ -519,17 +539,20 @@ export interface OrderDetailsInput {
 
 export async function updateOrderDetailsAction(
   orderId: string,
-  input: OrderDetailsInput
+  input: OrderDetailsInput,
+  /** detailsVersion of the order the dialog was opened on; a mismatch is refused. */
+  baseVersion?: string
 ): Promise<{ ok?: boolean; error?: string }> {
   await requirePermission("orders.edit");
   const service = requireSupabaseServiceClient();
 
   const { data: order } = await service
     .from("orders")
-    .select("customer_id, shipping_address")
+    .select("customer_id, shipping_address, billing_address, guest_email, shipping_method, fulfillment_method")
     .eq("id", orderId)
     .single();
   if (!order) return { error: "Order not found." };
+  if (baseVersion && detailsVersion(order) !== baseVersion) return { error: STALE_ORDER_ERROR };
 
   const existingShip = (order.shipping_address ?? {}) as Record<string, unknown>;
   const patch: OrderUpdate = {
@@ -740,8 +763,14 @@ async function syncOrderPricing(service: ReturnType<typeof requireSupabaseServic
 
 export async function updateLineItemsAction(
   orderId: string,
-  items: LineItemPatch[]
-): Promise<{ ok?: boolean; error?: string }> {
+  items: LineItemPatch[],
+  /**
+   * lineVersion of each line as the editor loaded it. A line someone else
+   * saved (or deleted) since then refuses the whole save, so a stale page
+   * can't write its old copy over their change.
+   */
+  baseVersions?: Record<string, string>
+): Promise<{ ok?: boolean; error?: string; versions?: Record<string, string> }> {
   await requirePermission("orders.edit");
   const service = requireSupabaseServiceClient();
   const profile = await getProfile();
@@ -749,10 +778,19 @@ export async function updateLineItemsAction(
 
   const { data: existing } = await service
     .from("line_items")
-    .select("id, unit_price, setup_fee")
+    .select("id, unit_price, setup_fee, product_id, product_name, colour, size_quantities, decorations")
     .eq("order_id", orderId);
   const byId = new Map((existing ?? []).map((li) => [li.id, li]));
 
+  if (baseVersions) {
+    for (const patch of items) {
+      const row = byId.get(patch.id);
+      const base = baseVersions[patch.id];
+      if (!row || (base && lineVersion(row) !== base)) return { error: STALE_ORDER_ERROR };
+    }
+  }
+
+  const versions: Record<string, string> = {};
   for (const patch of items) {
     const row = byId.get(patch.id);
     if (!row) return { error: "Line item not found on this order." };
@@ -761,12 +799,16 @@ export async function updateLineItemsAction(
     // Clamp money to a real, non-negative number (a NaN/negative would poison the total).
     const unitPrice = Number.isFinite(rawUnit) && rawUnit >= 0 ? rawUnit : 0;
     const setupFee = Number.isFinite(row.setup_fee) && row.setup_fee >= 0 ? row.setup_fee : 0;
-    const qty = sumSizes(patch.sizeQuantities);
-    const { error } = await service
+    // Pieces are whole numbers; a typed 30.31 used to save as fractional pieces.
+    const sizeQuantities = Object.fromEntries(
+      Object.entries(patch.sizeQuantities ?? {}).map(([size, n]) => [size, Math.max(0, Math.floor(Number(n) || 0))]),
+    );
+    const qty = sumSizes(sizeQuantities);
+    const { data: saved, error } = await service
       .from("line_items")
       .update({
         product_name: patch.productName.trim() || null,
-        size_quantities: asJson(patch.sizeQuantities),
+        size_quantities: asJson(sizeQuantities),
         unit_price: unitPrice,
         // The stale-price nudge is UI-only, never persist it (customers can read
         // decorations jsonb via RLS, and it can't be column-guarded).
@@ -777,8 +819,11 @@ export async function updateLineItemsAction(
         }),
         line_total: round2(unitPrice * qty + setupFee),
       })
-      .eq("id", patch.id);
+      .eq("id", patch.id)
+      .select("product_id, product_name, colour, size_quantities, unit_price, decorations")
+      .single();
     if (error) return { error: error.message };
+    versions[patch.id] = lineVersion(saved);
   }
 
   // Saving lines always resyncs the order totals, so the Pricing card and the
@@ -790,7 +835,7 @@ export async function updateLineItemsAction(
     total: pricing.total,
   });
   revalidateOrder(orderId);
-  return { ok: true };
+  return { ok: true, versions };
 }
 
 /** "Line updated: Jersey Tee" for the admin activity log. */
@@ -1238,7 +1283,7 @@ export async function sendInvoiceAction(orderId: string): Promise<{ ok?: boolean
   if (error) return { error: error.message };
 
   await logActivity(service, orderId, "invoice_sent", { total: pricing.total ?? 0 });
-  await sendOrderEmail(orderId, "invoice_sent");
+  inBackground("invoice email", () => sendOrderEmail(orderId, "invoice_sent"));
   revalidateOrder(orderId);
   return { ok: true };
 }
@@ -1252,14 +1297,17 @@ export async function setTrackingAction(
   const service = requireSupabaseServiceClient();
   const value = tracking.trim() || null;
 
-  const { data: prev } = await service.from("orders").select("status, fulfillment_method").eq("id", orderId).single();
+  const { data: prev } = await service
+    .from("orders")
+    .select("status, fulfillment_method, paid_at")
+    .eq("id", orderId)
+    .single();
   const { error } = await service.from("orders").update({ shipping_tracking: value }).eq("id", orderId);
   if (error) return { error: error.message };
   await logActivity(service, orderId, "tracking_updated", { tracking: value });
 
-  // Saving a real tracking number on a ship order that hasn't shipped yet marks it shipped.
   let shipped = false;
-  if (value && prev?.fulfillment_method === "ship" && SHIP_ON_TRACKING.has(prev.status)) {
+  if (value && prev && shipsOnTracking(prev)) {
     const err = await applyStatus(service, orderId, "shipped", prev.status);
     if (err) return { error: err };
     shipped = true;

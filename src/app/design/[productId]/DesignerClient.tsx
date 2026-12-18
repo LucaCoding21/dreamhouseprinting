@@ -47,6 +47,7 @@ import {
   classifyFile,
   formatSize,
   readImageDataUrl,
+  sizedSvgDataUrl,
   renderPdfFirstPage,
 } from "@/lib/design/uploadArt";
 import type { ProductColourJson, PrintAreaPositionJson } from "@/lib/db/rows";
@@ -117,6 +118,21 @@ function normView(v: string): View {
 }
 const VIEW_LABEL: Record<View, string> = { front: "Front", back: "Back", sleeve: "Sleeve" };
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// Scene images under this size (built-in clip art) stay inline in the scene;
+// bigger ones are staged to Storage. Shared by the save plan and the early
+// upload on pick, so both agree on which pictures travel separately.
+const INLINE_SCENE_IMAGE_MAX = 32 * 1024;
+
+/** A dropped connection reaches us as the browser's own wording ("Failed to
+ *  fetch", "Load failed"), which means nothing to a customer. */
+function friendlySaveError(e: unknown): string {
+  const msg = e instanceof Error ? e.message : "";
+  if (/failed to fetch|load failed|networkerror|network error/i.test(msg)) {
+    return "Connection lost. Check your signal and try again.";
+  }
+  if (!msg || /unexpected response/i.test(msg)) return "Something went wrong saving. Please try again.";
+  return msg;
+}
 
 /** What the designer tracks for one print zone. See the `spotArt` state. */
 interface SpotArt {
@@ -252,7 +268,7 @@ function svgToDataUrl(svg: string) {
 
 export function DesignerClient(props: Props) {
   const router = useRouter();
-  const { addItem, items: cartItems } = useCart();
+  const { addItem, removeItem, items: cartItems } = useCart();
   const minQty = useMinimumOrder();
   // The row this design lives in once saved. Starts as the design being edited
   // (opened from the cart or My Designs), and is set after the first fresh save,
@@ -451,12 +467,63 @@ export function DesignerClient(props: Props) {
   // Already in the cart: the primary CTA reads "Update cart" and saving replaces
   // the existing cart line (addItem dedupes on designId) rather than adding one.
   const inCart = !!edit && cartItems.some((i) => i.designId === edit.designId);
+  // Back from the cart lands on a fresh designer, which reads as "my design is
+  // gone". Point at the carted one for this product instead.
+  const cartedHere = edit ? null : [...cartItems].reverse().find((i) => i.productId === props.productId) ?? null;
+  const cartedHref = cartedHere ? `/design/${props.productId}?design=${cartedHere.designId}` : null;
   // We can save without the "Name your design" dialog when an email is already
   // on hand (signed in, or reopening a saved design that carries one).
   const canSkipSaveDialog = EMAIL_RE.test(leadEmail.trim());
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const artworkFiles = useRef<{ id: string; file: File }[]>([]);
+  // sceneSrc: the data URL the canvas drew for this file. Images are read
+  // byte-for-byte (PDFs are rasterized, so they have none), which lets a save
+  // point the scene at the original file's upload instead of sending it twice.
+  const artworkFiles = useRef<{ id: string; file: File; sceneSrc?: string }[]>([]);
+  // Uploads already started (or finished) on this page, keyed by the exact
+  // picture or file. The review screen starts them early; a save reuses them.
+  const stagedCache = useRef(new Map<string | File, Promise<{ bucket: string; path: string }>>());
+  // Keys whose upload is still on its way up. A save that has to wait on one
+  // says "Uploading your art" instead of a silent "Adding".
+  const uploadsInFlight = useRef(new Set<string | File>());
+  const [waitingOnArt, setWaitingOnArt] = useState(false);
+  // One upload-URL request at a time: a first-visit guest gets their guest
+  // cookie from the first response, and a request sent before it lands would
+  // mint a second guest, splitting the uploads across two owners.
+  const mintChain = useRef<Promise<unknown>>(Promise.resolve());
+  const prestageCount = useRef(0);
+  // While the customer reads the review screen (and types a name and email),
+  // send the mockups and art ahead so "Add to cart" only has to save the
+  // record. Same files and quality as before; nothing is saved to the design
+  // until they click. Capped so flipping colours can't churn uploads.
+  useEffect(() => {
+    if (phase !== "review" || previews.length === 0) return;
+    router.prefetch("/cart");
+    if (prestageCount.current >= 6) return;
+    const t = window.setTimeout(() => {
+      const { allScenes, viewsArt } = snapshotScenes();
+      if (viewsArt.length === 0) return;
+      prestageCount.current += 1;
+      try {
+        void stageUploads(buildUploadPlan(viewsArt, allScenes).uploadItems).catch(() => {});
+      } catch {
+        /* a save will try again */
+      }
+    }, 600);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, previews]);
+
+  // Phones scroll the review step as a page under a sticky Add to cart bar, so
+  // a focused size box has to stop above the bar, not behind it.
+  useEffect(() => {
+    if (phase !== "review") return;
+    const html = document.documentElement;
+    html.style.scrollPaddingBottom = "9rem";
+    return () => {
+      html.style.scrollPaddingBottom = "";
+    };
+  }, [phase]);
 
   const colour = props.colours.find((c) => c.name === colourName);
   // Does the current garment colour ship a side photo? Drives the sleeve canvas
@@ -601,9 +668,9 @@ export function DesignerClient(props: Props) {
   const jobPrice = useMemo(
     () =>
       props.pricing
-        ? quoteJob(props.pricing, { qty: pricedQty, pieces: pieces.flat(), prints, decoration: jobDecoration })
-        : { perUnit: 0, anchorPerUnit: 0, discountPct: 0 },
-    [props.pricing, pricedQty, pieces, prints, jobDecoration]
+        ? quoteJob(props.pricing, { qty: pricedQty, pieces: pieces.flat(), prints, decoration: jobDecoration }, minQty)
+        : { perUnit: 0, anchorPerUnit: 0, anchorQty: 0, discountPct: 0 },
+    [props.pricing, pricedQty, pieces, prints, jobDecoration, minQty]
   );
 
   const pricedColorways = useMemo(
@@ -635,8 +702,8 @@ export function DesignerClient(props: Props) {
     total: grandSubtotal,
   };
   // Pre-discount unit price + savings for the headline estimate box (matches
-  // the instant-estimate box on the product page, incl. its qty-12 anchor).
-  const priceMeta = { anchorPerUnit: jobPrice.anchorPerUnit, discountPct: jobPrice.discountPct };
+  // the instant-estimate box on the product page, anchored to the minimum order).
+  const priceMeta = { anchorPerUnit: jobPrice.anchorPerUnit, anchorQty: jobPrice.anchorQty, discountPct: jobPrice.discountPct };
 
   // Next quantity break within reach, powers the "add N more to save X%" nudge.
   const nextTier = useMemo(() => {
@@ -700,10 +767,13 @@ export function DesignerClient(props: Props) {
     ).then(() => {
       if (cancelled) return;
       Object.values(canvasRefs.current).forEach((c) => c?.renderAll());
+      retakePreviews();
     });
     return () => {
       cancelled = true;
     };
+    // Once per page: the helpers it calls only read refs and set state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Each step starts at its top: the phone review step scrolls the page itself.
@@ -962,30 +1032,35 @@ export function DesignerClient(props: Props) {
   // Sides whose saved art is being drawn right now. Leaving pendingScenes only
   // means a side STARTED; taking mockups before it finished lost its art.
   const drawingScenes = useRef<Set<View>>(new Set());
+  // Saving before every saved side has drawn would store the missing sides as
+  // empty, so the save buttons wait for this.
+  const [savedArtLoading, setSavedArtLoading] = useState(() => views.some((v) => !!edit?.scenes?.[v]));
   async function loadInitialScene(v: View) {
     const scene = pendingScenes.current[v];
     if (!scene) return;
     delete pendingScenes.current[v];
     const c = canvasRefs.current[v];
-    if (!c) return;
     drawingScenes.current.add(v);
     try {
-      await c.loadScene(scene);
-      onCanvasChange(v);
+      if (c) {
+        await c.loadScene(scene);
+        onCanvasChange(v);
+      }
     } finally {
       // Runs even if this side's scene failed to load, so one bad side can't
       // strand a cart "Edit" on the canvas instead of the review step.
       drawingScenes.current.delete(v);
-      if (
-        autoReviewRef.current &&
-        drawingScenes.current.size === 0 &&
-        views.every((view) => !pendingScenes.current[view])
-      ) {
-        autoReviewRef.current = false;
-        setAwaitingSavedArt(false);
-        // Fills in the mockups now that every side has its art. Already on the
-        // review step, so this only populates it.
-        goToReview();
+      if (drawingScenes.current.size === 0 && views.every((view) => !pendingScenes.current[view])) {
+        setSavedArtLoading(false);
+        if (autoReviewRef.current) {
+          autoReviewRef.current = false;
+          setAwaitingSavedArt(false);
+          // Fills in the mockups now that every side has its art. Already on
+          // the review step, so this only populates it.
+          goToReview();
+        } else {
+          retakePreviews();
+        }
       }
     }
   }
@@ -1038,12 +1113,16 @@ export function DesignerClient(props: Props) {
       // 3. Build the on-canvas preview: rasterize page 1 for PDFs, else read directly.
       let dataUrl: string;
       let info: string | null = null;
+      // An SVG sized from its viewBox: the canvas and saved scene must use this
+      // copy, since the original file would draw cropped when reopened.
+      let sizedSvg: string | null = null;
       if (kind.kind === "pdf") {
         const { dataUrl: png, numPages } = await renderPdfFirstPage(file);
         dataUrl = png;
         if (numPages > 1) info = `Multi-page PDF, showing page 1 of ${numPages}. We print from your full file.`;
       } else {
-        dataUrl = await readImageDataUrl(file);
+        sizedSvg = await sizedSvgDataUrl(file);
+        dataUrl = sizedSvg ?? (await readImageDataUrl(file));
       }
 
       // Kick off the colour analysis keyed by the on-canvas source. For PDFs we
@@ -1053,7 +1132,27 @@ export function DesignerClient(props: Props) {
       snapshot(v);
       await canvasRefs.current[v]?.addImageFromUrl(dataUrl, targetZone(v));
       // Upload the ORIGINAL file as the print-ready source (full-quality PDF/vector).
-      artworkFiles.current.push({ id, file });
+      const sceneSrc = kind.kind === "pdf" || sizedSvg ? undefined : dataUrl;
+      artworkFiles.current.push({ id, file, sceneSrc });
+      // Start sending it now, in the background: a phone photo is megabytes,
+      // and Add to cart should only have to wait for the small mockup. A PDF
+      // page or resized SVG is drawn from its own picture, which goes up too.
+      // A failed upload drops out of the cache, so the save sends it again.
+      const early: StageItem[] = [
+        { id, bucket: "artwork", name: file.name, kind: "artwork", key: file, blob: () => file },
+      ];
+      if (!sceneSrc && dataUrl.length >= INLINE_SCENE_IMAGE_MAX) {
+        const mime = /^data:([^;,]+)/.exec(dataUrl)?.[1] ?? "";
+        early.push({
+          id: `early-${id}`,
+          bucket: "designs",
+          name: `${id}.${mime.includes("svg") ? "svg" : "png"}`,
+          kind: "scene-image",
+          key: dataUrl,
+          blob: () => dataUrlToBlob(dataUrl),
+        });
+      }
+      void stageUploads(early).catch(() => {});
       onCanvasChange(v);
       closeSheetOnMobile();
       if (info) setUploadMsg({ tone: "info", text: info });
@@ -1246,35 +1345,140 @@ export function DesignerClient(props: Props) {
     deleteActiveOn(v);
   }
 
-  async function stageUploads(items: { id: string; bucket: string; name: string; kind: string; blob: Blob }[]) {
-    if (items.length === 0) return {} as Record<string, { bucket: string; path: string }>;
-    const res = await fetch("/api/design/upload", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ files: items.map((i) => ({ id: i.id, bucket: i.bucket, name: i.name, kind: i.kind, size: i.blob.size })) }),
-    });
-    if (!res.ok) {
-      let msg = "Upload preparation failed";
-      try {
-        const j = (await res.json()) as { error?: string };
-        if (j?.error) msg = j.error;
-      } catch {
-        /* non-JSON body, keep the generic message */
-      }
-      throw new Error(msg);
-    }
-    const { uploads } = (await res.json()) as { uploads: { id: string; bucket: string; path: string; token: string }[] };
-    const supabase = createSupabaseBrowserClient();
-    const map: Record<string, { bucket: string; path: string }> = {};
-    for (const u of uploads) {
-      const item = items.find((i) => i.id === u.id)!;
-      const { error: upErr } = await supabase.storage.from(u.bucket).uploadToSignedUrl(u.path, u.token, item.blob, {
-        contentType: item.blob.type || "application/octet-stream",
+  type StageItem = { id: string; bucket: string; name: string; kind: string; key: string | File; blob: () => Blob };
+
+  /** Upload files to Storage (all at once), reusing any already sent. */
+  async function stageUploads(items: StageItem[]) {
+    const cache = stagedCache.current;
+    const fresh = items.filter((i) => !cache.has(i.key));
+    if (fresh.length > 0) {
+      const blobs = new Map(fresh.map((i) => [i.id, i.blob()]));
+      const minting = mintChain.current.then(async () => {
+        const res = await fetch("/api/design/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            files: fresh.map((i) => ({ id: i.id, bucket: i.bucket, name: i.name, kind: i.kind, size: blobs.get(i.id)!.size })),
+          }),
+        });
+        if (!res.ok) {
+          let msg = "Upload preparation failed";
+          try {
+            const j = (await res.json()) as { error?: string };
+            if (j?.error) msg = j.error;
+          } catch {
+            /* non-JSON body, keep the generic message */
+          }
+          throw new Error(msg);
+        }
+        return ((await res.json()) as { uploads: { id: string; bucket: string; path: string; token: string }[] }).uploads;
       });
-      if (upErr) throw new Error(`Upload failed: ${upErr.message}`);
-      map[u.id] = { bucket: u.bucket, path: u.path };
+      mintChain.current = minting.catch(() => {});
+      const supabase = createSupabaseBrowserClient();
+      for (const it of fresh) {
+        const blob = blobs.get(it.id)!;
+        const p = minting.then(async (uploads) => {
+          const u = uploads.find((x) => x.id === it.id);
+          if (!u) throw new Error("Upload preparation failed");
+          const { error: upErr } = await supabase.storage.from(u.bucket).uploadToSignedUrl(u.path, u.token, blob, {
+            contentType: blob.type || "application/octet-stream",
+          });
+          if (upErr) throw new Error(`Upload failed: ${upErr.message}`);
+          return { bucket: u.bucket, path: u.path };
+        });
+        cache.set(it.key, p);
+        uploadsInFlight.current.add(it.key);
+        // Forget a failed upload so the next save sends it again.
+        p.catch(() => {
+          if (cache.get(it.key) === p) cache.delete(it.key);
+        }).finally(() => {
+          if (cache.get(it.key) === p || !cache.has(it.key)) uploadsInFlight.current.delete(it.key);
+        });
+      }
     }
-    return map;
+    const done = await Promise.all(items.map(async (i) => [i.id, await cache.get(i.key)!] as const));
+    return Object.fromEntries(done) as Record<string, { bucket: string; path: string }>;
+  }
+
+  function walkSceneImages(objs: unknown[], fn: (rec: Record<string, unknown>) => void) {
+    for (const o of objs) {
+      if (!o || typeof o !== "object") continue;
+      const rec = o as Record<string, unknown>;
+      if (typeof rec.src === "string") fn(rec);
+      if (Array.isArray(rec.objects)) walkSceneImages(rec.objects, fn);
+    }
+  }
+  const sceneObjects = (s: object) => ((s as { objects?: unknown[] }).objects ?? []);
+
+  /** Every canvas's scene, and which sides carry art. */
+  function snapshotScenes() {
+    const allScenes: Record<string, object> = {};
+    const viewsArt: View[] = [];
+    for (const v of views) {
+      const c = canvasRefs.current[v];
+      if (!c) continue;
+      allScenes[v] = c.exportScene();
+      if (c.hasObjects()) viewsArt.push(v);
+    }
+    return { allScenes, viewsArt };
+  }
+
+  /**
+   * What a save uploads: one mockup per decorated side, the original art
+   * files, and any big image in the scenes that isn't one of those files.
+   * On the review step the mockups are the pictures already on screen, so the
+   * saved design matches what the customer looked at and the early uploads
+   * are reused. Reads the scenes, never changes them.
+   */
+  function buildUploadPlan(viewsArt: View[], allScenes: Record<string, object>) {
+    const uploadItems: StageItem[] = [];
+    const mockupViews: View[] = [];
+    const shown = phase === "review" ? new Map(previews.map((p) => [p.view, p.url])) : null;
+    for (const v of viewsArt) {
+      const data = shown?.get(v) ?? canvasRefs.current[v]?.exportMockup();
+      if (!data) continue;
+      const ext = data.startsWith("data:image/jpeg") ? "jpg" : "png";
+      uploadItems.push({ id: "mockup-" + v, bucket: "designs", name: `mockup-${v}.${ext}`, kind: "mockup", key: data, blob: () => dataUrlToBlob(data) });
+      mockupViews.push(v);
+    }
+    for (const af of artworkFiles.current) {
+      uploadItems.push({ id: af.id, bucket: "artwork", name: af.file.name, kind: "artwork", key: af.file, blob: () => af.file });
+    }
+
+    // Strip embedded data-URL art out of the scene payload. A big photo or a
+    // rasterized PDF page is megabytes of base64, and the scene JSON travels
+    // through a server action (1MB default cap, the "Body exceeded 1 MB
+    // limit" bug). Each unique image is staged to Storage alongside the
+    // mockups; the scene carries a `dh-staged:<path>` marker that the server
+    // rewrites to a signed URL. Re-opened designs already hold https srcs,
+    // which pass through untouched. An image that IS an uploaded file reuses
+    // that file's upload.
+    const artworkBySrc = new Map(
+      artworkFiles.current.filter((a) => a.sceneSrc).map((a) => [a.sceneSrc as string, a.id])
+    );
+    const sceneSrcIds = new Map<string, string>(); // data URL -> staged item id
+    const sceneImageIds: string[] = [];
+    Object.values(allScenes).forEach((sc) =>
+      walkSceneImages(sceneObjects(sc), (rec) => {
+        const src = rec.src as string;
+        if (!src.startsWith("data:") || sceneSrcIds.has(src)) return;
+        // Tiny images (built-in clip art) stay inline, a storage round-trip
+        // costs more than the bytes it saves.
+        if (src.length < INLINE_SCENE_IMAGE_MAX) return;
+        const artId = artworkBySrc.get(src);
+        if (artId) {
+          sceneSrcIds.set(src, artId);
+          return;
+        }
+        const id = `scene-img-${sceneImageIds.length}`;
+        sceneSrcIds.set(src, id);
+        sceneImageIds.push(id);
+        const mime = /^data:([^;,]+)/.exec(src)?.[1] ?? "";
+        const ext = mime.includes("svg") ? "svg" : mime.includes("jpeg") ? "jpg" : "png";
+        uploadItems.push({ id, bucket: "designs", name: `${id}.${ext}`, kind: "scene-image", key: src, blob: () => dataUrlToBlob(src) });
+      })
+    );
+    return { uploadItems, mockupViews, sceneSrcIds, sceneImageIds };
   }
 
   function dataUrlToBlob(dataUrl: string): Blob {
@@ -1297,6 +1501,13 @@ export function DesignerClient(props: Props) {
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new Blob([arr], { type: mime });
+  }
+
+  /** Retake the review pictures if any were taken: they are snapshots, so art
+   *  or fonts that finish loading afterwards would be missing from them (and
+   *  from the saved mockup, which reuses them). */
+  function retakePreviews() {
+    setPreviews((prev) => (prev.length ? takeMockups() : prev));
   }
 
   /** Design -> review. Requires at least one decorated side before continuing. */
@@ -1352,6 +1563,7 @@ export function DesignerClient(props: Props) {
     // A guest's draft is saved first (under their cookie) and they come back to
     // THIS design after login/sign-up; bouncing them before saving lost the work.
     // "Add to cart" allows guests (they save with just an email + cookie).
+    if (savedArtLoading) return;
     const holdForAccount = !props.isLoggedIn && destination === "designs";
     if (destination === "cart" && quantity < 1) {
       setSaveError("Add at least one size & quantity first.");
@@ -1365,14 +1577,7 @@ export function DesignerClient(props: Props) {
       return;
     }
     // Snapshot every canvas; figure out which views actually carry art.
-    const allScenes: Record<string, object> = {};
-    const viewsArt: View[] = [];
-    for (const v of views) {
-      const c = canvasRefs.current[v];
-      if (!c) continue;
-      allScenes[v] = c.exportScene();
-      if (c.hasObjects()) viewsArt.push(v);
-    }
+    const { allScenes, viewsArt } = snapshotScenes();
     if (viewsArt.length === 0) {
       reportErr("Add some artwork or text to your design first.");
       return;
@@ -1384,63 +1589,24 @@ export function DesignerClient(props: Props) {
     // instead of re-enabling for a beat and inviting a second click.
     let navigated = false;
     try {
-      // Export one mockup per decorated view (front + back proofs).
-      const uploadItems: { id: string; bucket: string; name: string; kind: string; blob: Blob }[] = [];
-      const mockupViews: View[] = [];
-      for (const v of viewsArt) {
-        const data = canvasRefs.current[v]?.exportMockup();
-        if (data) {
-          uploadItems.push({ id: "mockup-" + v, bucket: "designs", name: `mockup-${v}.png`, kind: "mockup", blob: dataUrlToBlob(data) });
-          mockupViews.push(v);
-        }
-      }
-      for (const af of artworkFiles.current) {
-        uploadItems.push({ id: af.id, bucket: "artwork", name: af.file.name, kind: "artwork", blob: af.file });
-      }
-
-      // Strip embedded data-URL art out of the scene payload. A big photo or a
-      // rasterized PDF page is megabytes of base64, and the scene JSON travels
-      // through a server action (1MB default cap, the "Body exceeded 1 MB
-      // limit" bug). Each unique image is staged to Storage alongside the
-      // mockups; the scene carries a `dh-staged:<path>` marker that the server
-      // rewrites to a signed URL. Re-opened designs already hold https srcs,
-      // which pass through untouched.
-      const sceneSrcIds = new Map<string, string>(); // data URL -> staged item id
-      const walkSceneImages = (objs: unknown[], fn: (rec: Record<string, unknown>) => void) => {
-        for (const o of objs) {
-          if (!o || typeof o !== "object") continue;
-          const rec = o as Record<string, unknown>;
-          if (typeof rec.src === "string") fn(rec);
-          if (Array.isArray(rec.objects)) walkSceneImages(rec.objects, fn);
-        }
-      };
-      const sceneObjects = (s: object) => ((s as { objects?: unknown[] }).objects ?? []);
-      Object.values(allScenes).forEach((s) =>
-        walkSceneImages(sceneObjects(s), (rec) => {
-          const src = rec.src as string;
-          if (!src.startsWith("data:") || sceneSrcIds.has(src)) return;
-          // Tiny images (built-in clip art) stay inline, a storage round-trip
-          // costs more than the bytes it saves.
-          if (src.length < 32 * 1024) return;
-          const id = `scene-img-${sceneSrcIds.size}`;
-          sceneSrcIds.set(src, id);
-          const blob = dataUrlToBlob(src);
-          const ext = blob.type.includes("svg") ? "svg" : blob.type.includes("jpeg") ? "jpg" : "png";
-          uploadItems.push({ id, bucket: "designs", name: `${id}.${ext}`, kind: "scene-image", blob });
-        })
+      const plan = buildUploadPlan(viewsArt, allScenes);
+      setWaitingOnArt(
+        plan.uploadItems.some(
+          (i) => i.kind !== "mockup" && (!stagedCache.current.has(i.key) || uploadsInFlight.current.has(i.key))
+        )
       );
-
-      const staged = await stageUploads(uploadItems);
+      const staged = await stageUploads(plan.uploadItems);
+      setWaitingOnArt(false);
 
       // Swap each scene image's data URL for its staged-path marker.
       Object.values(allScenes).forEach((s) =>
         walkSceneImages(sceneObjects(s), (rec) => {
-          const id = sceneSrcIds.get(rec.src as string);
+          const id = plan.sceneSrcIds.get(rec.src as string);
           if (id && staged[id]) rec.src = `dh-staged:${staged[id].path}`;
         })
       );
 
-      const mockups = mockupViews.map((v) => ({ view: v, bucket: "designs", path: staged["mockup-" + v].path }));
+      const mockups = plan.mockupViews.map((v) => ({ view: v, bucket: "designs", path: staged["mockup-" + v].path }));
       const artwork = artworkFiles.current
         .filter((af) => staged[af.id])
         .map((af) => ({ name: af.file.name, bucket: "artwork", path: staged[af.id].path }));
@@ -1468,7 +1634,7 @@ export function DesignerClient(props: Props) {
         decorationMethodId: methodId,
         printAreaIds: decoratedSpots.map((s) => s.id),
         scenes: allScenes,
-        sceneImages: [...sceneSrcIds.values()]
+        sceneImages: plan.sceneImageIds
           .filter((id) => staged[id])
           .map((id) => ({ bucket: staged[id].bucket, path: staged[id].path })),
         mockups,
@@ -1510,10 +1676,17 @@ export function DesignerClient(props: Props) {
         return;
       }
       if (res.error) {
+        // Early uploads belong to whoever was signed in when they went up. If
+        // that changed (signed in from another tab), start them over so the
+        // next click works.
+        if (/couldn't attach your uploaded files/i.test(res.error)) stagedCache.current.clear();
         reportErr(res.error);
         return;
       }
       if (res.designId) {
+        // A design already on an order saves as a copy with a new id; it
+        // replaces the original's cart line, if any.
+        if (input.designId && input.designId !== res.designId) removeItem(input.designId);
         savedDesignIdRef.current = res.designId;
         navigated = true;
         if (destination === "cart") {
@@ -1531,7 +1704,8 @@ export function DesignerClient(props: Props) {
             colourSummary,
             quantity,
             total: breakdown.total,
-            mockupUrl: previews[0]?.url ?? null,
+            mockupUrl: res.mockupUrl ?? previews[0]?.url ?? null,
+            leadEmail: extras?.leadEmail?.trim() || undefined,
             addedAt: Date.now(),
           });
           router.push("/cart");
@@ -1543,8 +1717,9 @@ export function DesignerClient(props: Props) {
         }
       }
     } catch (e) {
-      reportErr(e instanceof Error ? e.message : "Something went wrong");
+      reportErr(friendlySaveError(e));
     } finally {
+      setWaitingOnArt(false);
       if (!navigated) setBusy(null);
     }
   }
@@ -2368,7 +2543,14 @@ export function DesignerClient(props: Props) {
               the same message inline, but below lg that footer is hidden, so a
               tap on Continue used to do nothing visible. Once Continue has been
               refused, it turns red and nudges (re-keyed so it can repeat). */}
-          {decoratedSpots.length === 0 && (
+          {decoratedSpots.length === 0 && cartedHref && emptyNudge === 0 ? (
+            <Link
+              href={cartedHref}
+              className="absolute bottom-[3.25rem] right-2.5 z-20 max-w-[calc(100%-1.25rem)] rounded-lg bg-white/85 px-2.5 py-1.5 text-[12px] font-medium leading-snug text-dream-ink ring-1 ring-dream-ink/[0.06] backdrop-blur-md lg:hidden"
+            >
+              Your design is in your cart. <span className="font-bold text-dream-purple underline">Open it</span>
+            </Link>
+          ) : decoratedSpots.length === 0 && (
             <div
               key={emptyNudge}
               className={cn(
@@ -2725,7 +2907,19 @@ export function DesignerClient(props: Props) {
             <div className="mx-auto flex max-w-[1400px] items-center justify-end gap-4">
               <div className="flex min-w-0 items-center gap-3">
                 <p className={cn("hidden truncate text-sm sm:block", error ? "font-medium text-dream-danger" : "text-dream-muted")}>
-                  {error ?? "Looking good! Set your quantity and see pricing next."}
+                  {error ??
+                    (decoratedSpots.length > 0 ? (
+                      "Looking good! Set your quantity and see pricing next."
+                    ) : cartedHref ? (
+                      <>
+                        Your design is in your cart.{" "}
+                        <Link href={cartedHref} className="font-semibold text-dream-purple underline">
+                          Open it
+                        </Link>
+                      </>
+                    ) : (
+                      "Add artwork or text to continue."
+                    ))}
                 </p>
                 <button
                   onClick={goToReview}
@@ -2996,7 +3190,9 @@ export function DesignerClient(props: Props) {
                       </p>
                       {priceMeta.discountPct > 0 && (
                         <p className="mt-1.5 flex items-center gap-1.5 text-[14px]">
-                          <span className="text-dream-muted line-through">{formatCAD(priceMeta.anchorPerUnit)}</span>
+                          <span className="text-dream-muted">
+                            <span className="line-through">{formatCAD(priceMeta.anchorPerUnit)}</span> at {priceMeta.anchorQty}
+                          </span>
                           <span className="rounded-full bg-dream-sun px-2 py-0.5 font-bold text-dream-ink">Save {priceMeta.discountPct}%</span>
                         </p>
                       )}
@@ -3105,10 +3301,10 @@ export function DesignerClient(props: Props) {
                 <div className="flex shrink-0 items-center gap-2 max-sm:w-full">
                   <button
                     onClick={() => saveDesign("designs")}
-                    disabled={busy !== null}
+                    disabled={busy !== null || savedArtLoading}
                     className="inline-flex min-w-[11rem] items-center justify-center rounded-full border border-dream-line bg-white px-7 py-3 font-display text-base font-bold text-dream-ink transition-colors hover:bg-dream-cream disabled:opacity-60 max-sm:min-w-0 max-sm:flex-1 max-sm:border-0 max-sm:bg-transparent max-sm:px-2 max-sm:py-2 max-sm:text-sm max-sm:text-dream-purple"
                   >
-                    {busy === "save" ? "Saving…" : "Save & share"}
+                    {busy === "save" ? (waitingOnArt ? "Uploading your art…" : "Saving…") : "Save & share"}
                   </button>
                   <button
                     onClick={() => {
@@ -3124,11 +3320,22 @@ export function DesignerClient(props: Props) {
                       }
                       setShowSave(true);
                     }}
-                    disabled={busy !== null || quantity < qtyFloor(minQty)}
+                    disabled={busy !== null || savedArtLoading || quantity < qtyFloor(minQty)}
                     className="inline-flex min-w-[11rem] items-center justify-center gap-2 rounded-full bg-dream-purple px-7 py-3 font-display text-base font-bold text-white transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-w-0 max-sm:flex-1 max-sm:px-4 max-sm:py-3 max-sm:text-[15px]"
                   >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5.4 8.2c4.4-.5 8.9-.5 13.3 0 .5 3.7.8 7.4.9 11.1-5.1.6-10.2.6-15.2 0 .1-3.7.4-7.4 1-11.1Z" /><path d="M8.6 8c-.2-2 .6-4.2 2.6-4.7 1.7-.4 3.4.6 4 2.2.3.8.3 1.7.2 2.5" /></svg>
-                    {busy === "submit" ? (inCart ? "Updating…" : "Adding…") : inCart ? "Update cart" : "Add to cart"}
+                    {busy === "submit" && waitingOnArt ? (
+                      <>
+                        <span className="sm:hidden">Uploading…</span>
+                        <span className="max-sm:hidden">Uploading your art…</span>
+                      </>
+                    ) : busy === "submit" ? (
+                      inCart ? "Updating…" : "Adding…"
+                    ) : inCart ? (
+                      "Update cart"
+                    ) : (
+                      "Add to cart"
+                    )}
                   </button>
                 </div>
               </div>
@@ -3222,10 +3429,10 @@ export function DesignerClient(props: Props) {
                 if (!EMAIL_RE.test(email)) { setSaveError("Enter a valid email."); return; }
                 saveDesign("cart", { name, leadEmail: email });
               }}
-              disabled={busy !== null}
+              disabled={busy !== null || savedArtLoading}
               className="inline-flex items-center justify-center rounded-full bg-dream-purple px-6 py-2.5 font-display text-sm font-bold text-white transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {busy === "submit" ? "Adding…" : "Add to cart"}
+              {busy === "submit" ? (waitingOnArt ? "Uploading your art…" : "Adding…") : "Add to cart"}
             </button>
           </div>
         </DialogContent>
@@ -3279,7 +3486,7 @@ function ReviewStepper({ className, onBack }: { className?: string; onBack?: () 
   const steps = [
     { label: "Design", state: "done" as const },
     { label: "Quantity & sizes", state: "current" as const },
-    { label: "Approve & pay", state: "upcoming" as const },
+    { label: "Proof, then pay", state: "upcoming" as const },
   ];
   const currentIdx = steps.findIndex((s) => s.state === "current");
   const current = steps[currentIdx] ?? steps[0];

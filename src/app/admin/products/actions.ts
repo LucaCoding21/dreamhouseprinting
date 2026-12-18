@@ -6,8 +6,16 @@ import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { ssListAllStyles, ssImageUrl } from "@/lib/ss/client";
 import { buildProductDraft } from "@/lib/ss/transform";
 import type { Json, Database } from "@/lib/db/types";
-import { PRICING_RECIPE_TAG, getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
-import { cleanOwnPricing, type OwnPricing } from "@/lib/pricing/recipe";
+import {
+  PRICING_RECIPE_TAG,
+  SHOP_CATALOG_TAG,
+  getPricingContext,
+  pricingForProduct,
+  type PriceableProduct,
+  type PricingContext,
+} from "@/lib/pricing/recipeServer";
+import { cleanOwnPricing, parsePriceRules, type OwnPricing } from "@/lib/pricing/recipe";
+import { ownLimitProblem, priceImpact, priceMove, type PriceImpact } from "@/lib/pricing/priceGuards";
 
 type ProductUpdate = Database["public"]["Tables"]["products"]["Update"];
 
@@ -196,12 +204,28 @@ function refreshPrices() {
   revalidatePath("/", "layout");
 }
 
-/** Update Admin-owned product configuration. S&S-owned fields are not touched here. */
+/** What's live changed: the shop, and the home and services "from $X" tags. */
+function refreshCatalog() {
+  updateTag(SHOP_CATALOG_TAG);
+  revalidatePath("/shop");
+  revalidatePath("/");
+  revalidatePath("/services");
+}
+
+/**
+ * Update Admin-owned product configuration. S&S-owned fields are not touched
+ * here. An own price that moves this product's price a lot, or sells the
+ * shirt below its blank cost, comes back with `confirm` and saves nothing
+ * until it is sent again with `confirmed`.
+ */
 export async function updateProductAction(
   id: string,
-  input: ProductConfigInput
-): Promise<{ ok?: boolean; error?: string }> {
+  input: ProductConfigInput,
+  opts: { confirmed?: boolean } = {},
+): Promise<{ ok?: boolean; error?: string; confirm?: PriceImpact }> {
   await requirePermission("products.manage");
+  const limit = input.ownPricing !== undefined ? ownLimitProblem(input.ownPricing) : null;
+  if (limit) return { error: limit };
   const supabase = requireSupabaseServiceClient();
 
   const patch: ProductUpdate = {};
@@ -250,14 +274,46 @@ export async function updateProductAction(
     }
   }
 
-  if (input.ownPricing !== undefined) {
-    const { data: prod, error } = await supabase.from("products").select("pricing_rules").eq("id", id).single();
+  const touchesSale =
+    input.ownPricing !== undefined ||
+    input.allowedDecorationMethodIds !== undefined ||
+    input.categoryId !== undefined ||
+    input.subcategoryId !== undefined;
+  if (touchesSale) {
+    const [{ data: prod, error }, ctx] = await Promise.all([
+      supabase.from("products").select(LIVE_CHECK_COLUMNS).eq("id", id).single(),
+      getPricingContext(),
+    ]);
     if (error) return { error: error.message };
     const rules = { ...rulesObject(prod.pricing_rules) };
-    const own = cleanOwnPricing(input.ownPricing);
-    if (own) rules.own = own;
-    else delete rules.own;
-    patch.pricing_rules = asJson(rules);
+    let ownChanged = false;
+    if (input.ownPricing !== undefined) {
+      const own = cleanOwnPricing(input.ownPricing);
+      ownChanged = JSON.stringify(own) !== JSON.stringify(parsePriceRules(prod.pricing_rules).own);
+      if (own) rules.own = own;
+      else delete rules.own;
+      patch.pricing_rules = asJson(rules);
+    }
+    const next: LiveCheckRow = {
+      ...prod,
+      pricing_rules: rules,
+      allowed_decoration_method_ids: input.allowedDecorationMethodIds ?? prod.allowed_decoration_method_ids,
+      category_id: input.categoryId !== undefined ? input.categoryId : prod.category_id,
+      subcategory_id: input.subcategoryId !== undefined ? input.subcategoryId : prod.subcategory_id,
+    };
+
+    // A live product can't be saved into a state customers can't order.
+    if (prod.is_active) {
+      const gaps = sellGaps(next, ctx);
+      if (gaps.length) return { error: `This product is live and would be left without ${listOf(gaps)}. Hide it first.` };
+    }
+
+    if (ownChanged && !opts.confirmed) {
+      const impact = priceImpact([
+        priceMove(prod.name, next, pricingForProduct(prod, ctx), pricingForProduct(next, ctx)),
+      ]);
+      if (impact) return { confirm: impact };
+    }
   }
 
   const { error } = await supabase.from("products").update(patch).eq("id", id);
@@ -265,7 +321,7 @@ export async function updateProductAction(
 
   revalidatePath("/admin/products");
   revalidatePath(`/admin/products/${id}`);
-  revalidatePath("/shop");
+  refreshCatalog();
   if (input.ownPricing !== undefined) refreshPrices();
   return { ok: true };
 }
@@ -326,6 +382,50 @@ export async function syncProductAction(id: string): Promise<{ ok?: boolean; err
   }
 }
 
+type LiveCheckRow = PriceableProduct & {
+  id: string;
+  name: string;
+  category_id: string | null;
+  subcategory_id: string | null;
+};
+
+const LIVE_CHECK_COLUMNS =
+  "id, name, is_active, category_id, subcategory_id, wholesale_cost, pricing_rules, allowed_decoration_method_ids";
+
+/** "a category, a print area and a price" */
+const listOf = (items: string[]) =>
+  items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : (items[0] ?? "");
+
+/**
+ * What each product still needs before customers can order it: shown in the
+ * shop it has to land in a category, open in the designer (a print area), and
+ * be quoted (a ticked decoration method with a price). Empty list = ready.
+ */
+async function liveGaps(rows: LiveCheckRow[], ctx: PricingContext): Promise<Map<string, string[]>> {
+  if (rows.length === 0) return new Map();
+  const supabase = requireSupabaseServiceClient();
+  const { data: areas } = await supabase
+    .from("print_areas")
+    .select("product_id")
+    .in("product_id", rows.map((r) => r.id));
+  const withArea = new Set((areas ?? []).map((a) => a.product_id));
+  return new Map(
+    rows.map((r) => {
+      const gaps = sellGaps(r, ctx);
+      return [r.id, withArea.has(r.id) ? gaps : [...gaps, "a print area"]];
+    }),
+  );
+}
+
+/** The gaps that live on the product row itself (print areas are their own table). */
+function sellGaps(r: LiveCheckRow, ctx: PricingContext): string[] {
+  const gaps: string[] = [];
+  if (!r.category_id && !r.subcategory_id) gaps.push("a category");
+  if (!r.allowed_decoration_method_ids?.length) gaps.push("a decoration method");
+  else if (!pricingForProduct(r, ctx)) gaps.push("a price");
+  return gaps;
+}
+
 export async function setProductFlagsAction(
   id: string,
   flags: { isActive?: boolean; isFeatured?: boolean }
@@ -333,16 +433,15 @@ export async function setProductFlagsAction(
   await requirePermission("products.manage");
   const supabase = requireSupabaseServiceClient();
 
-  // Going live requires a price; nothing else in the system checks this.
+  // Going live needs everything a customer touches; nothing else checks this.
   if (flags.isActive) {
-    const { data: row } = await supabase
-      .from("products")
-      .select("wholesale_cost, pricing_rules, allowed_decoration_method_ids")
-      .eq("id", id)
-      .maybeSingle();
-    if (!row || !pricingForProduct(row, await getPricingContext())) {
-      return { error: "This product has no price yet. Tick a decoration method that has numbers on the Pricing page." };
-    }
+    const [{ data: row }, ctx] = await Promise.all([
+      supabase.from("products").select(LIVE_CHECK_COLUMNS).eq("id", id).maybeSingle(),
+      getPricingContext(),
+    ]);
+    if (!row) return { error: "That product was removed." };
+    const gaps = (await liveGaps([row], ctx)).get(row.id) ?? [];
+    if (gaps.length) return { error: `Not ready to go live. It needs ${listOf(gaps)}.` };
   }
 
   const patch: ProductUpdate = {};
@@ -353,7 +452,8 @@ export async function setProductFlagsAction(
   if (error) return { error: error.message };
 
   revalidatePath("/admin/products");
-  revalidatePath("/shop");
+  if (flags.isActive !== undefined) refreshCatalog();
+  else revalidatePath("/shop");
   return { ok: true };
 }
 
@@ -373,7 +473,7 @@ export async function deleteProductAction(id: string): Promise<{ ok?: boolean; e
 
   revalidatePath("/admin/products");
   revalidatePath("/admin/pricing");
-  revalidatePath("/shop");
+  refreshCatalog();
   return { ok: true };
 }
 
@@ -391,8 +491,8 @@ export async function productUsageAction(id: string): Promise<{ orders: number; 
 
 /**
  * Hide or publish many products at once. Same rule as the single toggle: a
- * product with no price can't go live, so those are skipped and named
- * rather than failing the whole batch.
+ * product that isn't ready can't go live, so those are skipped and named
+ * (with what they need) rather than failing the whole batch.
  */
 export async function setProductsActiveAction(
   ids: string[],
@@ -406,14 +506,18 @@ export async function setProductsActiveAction(
   const skipped: string[] = [];
   if (active) {
     const [{ data: rows, error }, ctx] = await Promise.all([
-      supabase.from("products").select("id, name, wholesale_cost, pricing_rules, allowed_decoration_method_ids").in("id", ids),
+      supabase.from("products").select(LIVE_CHECK_COLUMNS).in("id", ids),
       getPricingContext(),
     ]);
     if (error) return { error: error.message };
+    // Only the ones going live are checked; a live one stays as it is.
+    const hidden = (rows ?? []).filter((r) => !r.is_active);
+    const gaps = await liveGaps(hidden, ctx);
     targetIds = [];
-    for (const row of rows ?? []) {
-      if (pricingForProduct(row, ctx)) targetIds.push(row.id);
-      else skipped.push(row.name);
+    for (const row of hidden) {
+      const missing = gaps.get(row.id) ?? [];
+      if (missing.length === 0) targetIds.push(row.id);
+      else skipped.push(`${row.name} (needs ${listOf(missing)})`);
     }
     if (targetIds.length === 0) return { changed: 0, skipped };
   }
@@ -428,7 +532,7 @@ export async function setProductsActiveAction(
   if (error) return { error: error.message };
 
   revalidatePath("/admin/products");
-  revalidatePath("/shop");
+  refreshCatalog();
   return { changed: data?.length ?? 0, skipped };
 }
 
@@ -443,7 +547,7 @@ export async function deleteProductsAction(ids: string[]): Promise<{ deleted?: n
 
   revalidatePath("/admin/products");
   revalidatePath("/admin/pricing");
-  revalidatePath("/shop");
+  refreshCatalog();
   return { deleted: data?.length ?? 0 };
 }
 
@@ -480,6 +584,11 @@ export async function savePrintAreasAction(
 ): Promise<{ ok?: boolean; error?: string }> {
   await requirePermission("products.manage");
   const supabase = requireSupabaseServiceClient();
+
+  if (areas.length === 0) {
+    const { data: prod } = await supabase.from("products").select("is_active").eq("id", productId).maybeSingle();
+    if (prod?.is_active) return { error: "This product is live, so it needs a print area. Hide it first." };
+  }
 
   const cleanLimits = (rows: PrintAreaInput["sizeLimits"]) =>
     (rows ?? [])

@@ -54,7 +54,12 @@ export async function POST(req: Request) {
           { orderId, kicker: "Refund needed", tone: "warn", amountLabel: "Amount to refund" }
         );
       } else {
-        await markOrderPaid(service, orderId, session.id, "webhook");
+        const res = await markOrderPaid(service, orderId, session.id, "webhook");
+        // Not acked, so Stripe retries (markOrderPaid is idempotent).
+        if (res.error) {
+          console.error("[stripe webhook] markOrderPaid failed", orderId, res.error);
+          return new Response("retry", { status: 500 });
+        }
       }
     }
   }

@@ -80,7 +80,25 @@ export function TurnaroundField({
     ) : ready?.state === "waiting" ? (
       "No date yet. The count starts when the customer has approved and paid."
     ) : ready?.state === "date" && ready.requested ? (
-      "The customer asked for this date. Picking a date confirms it."
+      <>
+        The customer asked for this date.
+        {canEdit && order.due_date && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-1.5 w-full"
+            loading={pending}
+            onClick={() =>
+              run(
+                () => setTurnaroundAction(order.id, { kind: "date", date: order.due_date! }),
+                "Date confirmed",
+              )
+            }
+          >
+            Confirm {fmtReadyDay(order.due_date)}
+          </Button>
+        )}
+      </>
     ) : !ready && t.kind === "days" && clockAt ? (
       "Order finished."
     ) : null;
@@ -171,7 +189,7 @@ export function TurnaroundField({
       )}
 
       {shownMode === "days" && <p className="mt-1 text-xs text-dream-faint">After approval and payment.</p>}
-      {status && <p className="mt-1.5 text-xs leading-snug text-dream-muted">{status}</p>}
+      {status && <div className="mt-1.5 text-xs leading-snug text-dream-muted">{status}</div>}
     </div>
   );
 }

@@ -42,11 +42,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // Staff (proofs.manage) may also stage into the proofs bucket; everyone else
-  // is limited to designs + artwork.
-  const canProofs = user ? hasPermission(await getProfile(), "proofs.manage") : false;
-  const allowedBuckets = new Set(canProofs ? [...CUSTOMER_BUCKETS, "proofs"] : CUSTOMER_BUCKETS);
-
   let body: unknown;
   try {
     body = await request.json();
@@ -59,10 +54,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Bad file list" }, { status: 400 });
   }
 
+  // Staff (proofs.manage) may also stage into the proofs bucket; everyone else
+  // is limited to designs + artwork. The profile lookup only runs when a proof
+  // is actually being staged, so customers saving a design skip it.
+  const wantsProofs = files.some((f) => (f as { bucket?: unknown })?.bucket === "proofs");
+  const canProofs = user && wantsProofs ? hasPermission(await getProfile(), "proofs.manage") : false;
+  const allowedBuckets = new Set(canProofs ? [...CUSTOMER_BUCKETS, "proofs"] : CUSTOMER_BUCKETS);
+
   const service = requireSupabaseServiceClient();
   const batch = crypto.randomUUID();
-  const uploads: { id: string; bucket: string; path: string; token: string }[] = [];
-
+  // Check every file first, then mint all the URLs at once: one at a time,
+  // a three-file design waited on three Storage round trips in a row.
+  const planned: { id: string; bucket: string; path: string }[] = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i] as { id?: string; bucket?: string; name?: string; size?: number; kind?: string };
     const bucket = String(f.bucket ?? "");
@@ -77,12 +80,19 @@ export async function POST(request: Request) {
     }
     const kind = sanitize(f.kind ?? "file");
     const path = `${ownerPrefix}/${batch}/${kind}/${i}-${sanitize(f.name ?? "file")}`;
-    const { data, error } = await service.storage.from(bucket).createSignedUploadUrl(path);
-    if (error || !data) {
-      return NextResponse.json({ error: "Could not prepare upload." }, { status: 500 });
-    }
-    uploads.push({ id: String(f.id ?? i), bucket, path, token: data.token });
+    planned.push({ id: String(f.id ?? i), bucket, path });
   }
+
+  const minted = await Promise.all(
+    planned.map(async (p) => {
+      const { data, error } = await service.storage.from(p.bucket).createSignedUploadUrl(p.path);
+      return error || !data ? null : { ...p, token: data.token };
+    })
+  );
+  if (minted.some((m) => !m)) {
+    return NextResponse.json({ error: "Could not prepare upload." }, { status: 500 });
+  }
+  const uploads = minted as { id: string; bucket: string; path: string; token: string }[];
 
   return NextResponse.json({ uploads });
 }

@@ -5,6 +5,7 @@ import { calcTax } from "@/lib/pricing/tax";
 import { resolveTaxProvince } from "@/lib/orders/pricingMath";
 import { roundCents, formatCAD } from "@/lib/money";
 import { sendOrderStatusEmail, notifyJulian } from "@/lib/notify";
+import { inBackground } from "@/lib/background";
 import { rushFee } from "@/lib/pricing/rush";
 import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
 import { loadStandardWindow, placementTurnaround, writeTurnaround } from "@/lib/orders/turnaroundServer";
@@ -17,6 +18,13 @@ import { getMinimumOrderQty } from "@/lib/orders/minimumServer";
 import type { Json } from "@/lib/db/types";
 
 const asJson = (v: unknown) => v as unknown as Json;
+
+/** Shown on the cart row and returned by checkout when this browser can't open the design. */
+const DESIGN_UNREACHABLE =
+  "This design was saved on another browser or has expired. Remove it or start a new one.";
+
+const outOfStockMessage = (name: string | null | undefined) =>
+  `${name || "This item"} is out of stock right now, so we can't take this order. Remove it or pick another product.`;
 
 interface GuestContact {
   firstName?: string;
@@ -120,7 +128,7 @@ export async function saveContactAction(
   input: CheckoutContactInput
 ): Promise<{ ok?: boolean; error?: string }> {
   const auth = await resolveCheckoutAuth(input.designId);
-  if (!auth) return { error: "We couldn’t find your design, please start over." };
+  if (!auth) return { error: DESIGN_UNREACHABLE };
   if (input.phone.replace(/\D/g, "").length < 10) return { error: "Enter your phone number with the area code." };
   const service = requireSupabaseServiceClient();
 
@@ -243,20 +251,23 @@ async function priceSavedDesign(service: ReturnType<typeof requireSupabaseServic
   const colourwayQtys = colorways.map(cwQuantity);
   const combinedQty = colourwayQtys.reduce((s, n) => s + n, 0);
 
-  // What the product costs, and how this design is decorated.
-  const { data: product } = design.product_id
-    ? await service
-        .from("products")
-        .select(
-          "name, lead_time_days, wholesale_cost, pricing_rules, allowed_decoration_method_ids"
-        )
-        .eq("id", design.product_id)
-        .single()
-    : { data: null };
-
-  const { data: method } = design.decoration_method_id
-    ? await service.from("decoration_methods").select("slug").eq("id", design.decoration_method_id).maybeSingle()
-    : { data: null };
+  // What the product costs, and how this design is decorated. Independent
+  // reads, so they go out together.
+  const [{ data: product }, { data: method }, pricingContext] = await Promise.all([
+    design.product_id
+      ? service
+          .from("products")
+          .select(
+            "name, lead_time_days, stock_status, wholesale_cost, pricing_rules, allowed_decoration_method_ids"
+          )
+          .eq("id", design.product_id)
+          .single()
+      : Promise.resolve({ data: null }),
+    design.decoration_method_id
+      ? service.from("decoration_methods").select("slug").eq("id", design.decoration_method_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    getPricingContext(),
+  ]);
 
   // The prints the designer priced with: one per decorated ZONE, each with its
   // OWN colour count, because Julian charges each print separately. A side can
@@ -275,7 +286,7 @@ async function priceSavedDesign(service: ReturnType<typeof requireSupabaseServic
 
   // Price it here, the way the designer does, off the live recipe. Setup and
   // shipping are inside the per-piece price, so there is no setup line.
-  const pricing = product ? pricingForProduct(product, await getPricingContext()) : null;
+  const pricing = product ? pricingForProduct(product, pricingContext) : null;
   // Each colour is its own line, priced on its own sizes.
   const unitPrices = colorways.map((cw) =>
     pricing
@@ -300,33 +311,136 @@ async function priceSavedDesign(service: ReturnType<typeof requireSupabaseServic
   return { snap, colorways, colourwayQtys, combinedQty, product, unitPrices, setup, subtotal };
 }
 
-/** Fresh numbers for the cart's rows. Designs the visitor can't open are left out. */
-export async function cartQuotesAction(
-  designIds: string[],
-): Promise<{ designId: string; quantity: number; total: number; colourSummary: string }[]> {
+export type CartQuote =
+  | {
+      designId: string;
+      issue?: "out_of_stock";
+      quantity: number;
+      total: number;
+      colourSummary: string;
+      /** Email typed when the design was saved, so the cart can prefill it. */
+      leadEmail: string | null;
+    }
+  | { designId: string; issue: "missing" };
+
+/**
+ * Fresh numbers for the cart's rows, plus what would stop each one ordering:
+ * a design this browser can't open (guest cookie gone, saved elsewhere) or a
+ * product that went out of stock.
+ */
+export async function cartQuotesAction(designIds: string[]): Promise<CartQuote[]> {
   const service = requireSupabaseServiceClient();
-  const out = [];
-  for (const designId of designIds.slice(0, 20)) {
-    if (!(await resolveCheckoutAuth(designId))) continue;
-    const { data: design } = await service
-      .from("designs")
-      .select("product_id, colour, colorways, size_quantities, price_snapshot, decoration_method_id")
-      .eq("id", designId)
-      .maybeSingle();
-    if (!design) continue;
-    const p = await priceSavedDesign(service, design);
-    const active = p.colorways.filter((_, i) => p.colourwayQtys[i] > 0);
-    out.push({
-      designId,
-      quantity: p.combinedQty,
-      total: roundCents(p.subtotal + p.setup),
-      colourSummary:
-        active.length > 1
-          ? `${active.length} colours · ${p.combinedQty} pcs`
-          : `${active[0]?.colourName ?? ""} · ${p.combinedQty} pcs`,
-    });
+  return Promise.all(
+    designIds.slice(0, 20).map(async (designId): Promise<CartQuote> => {
+      if (!(await resolveCheckoutAuth(designId))) return { designId, issue: "missing" };
+      const { data: design } = await service
+        .from("designs")
+        .select("product_id, colour, colorways, size_quantities, price_snapshot, decoration_method_id, lead_email")
+        .eq("id", designId)
+        .maybeSingle();
+      if (!design) return { designId, issue: "missing" };
+      const p = await priceSavedDesign(service, design);
+      const active = p.colorways.filter((_, i) => p.colourwayQtys[i] > 0);
+      return {
+        designId,
+        ...(p.product?.stock_status === "out_of_stock" ? { issue: "out_of_stock" as const } : {}),
+        quantity: p.combinedQty,
+        total: roundCents(p.subtotal + p.setup),
+        colourSummary:
+          active.length > 1
+            ? `${active.length} colours · ${p.combinedQty} pcs`
+            : `${active[0]?.colourName ?? ""} · ${p.combinedQty} pcs`,
+        leadEmail: design.lead_email ?? null,
+      };
+    })
+  );
+}
+
+type PriorOrder = { orderId: string; orderNumber?: string; publicToken?: string };
+
+/** The order already placed for a design, if any. */
+async function findPriorOrder(
+  service: ReturnType<typeof requireSupabaseServiceClient>,
+  designId: string
+): Promise<PriorOrder | null> {
+  const { data: priorLine } = await service
+    .from("line_items")
+    .select("order_id")
+    .eq("design_id", designId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!priorLine?.order_id) return null;
+  const { data: priorOrder } = await service
+    .from("orders")
+    .select("id, order_number, public_token")
+    .eq("id", priorLine.order_id)
+    .maybeSingle();
+  if (!priorOrder) return null;
+  return {
+    orderId: priorOrder.id,
+    orderNumber: priorOrder.order_number ?? undefined,
+    publicToken: priorOrder.public_token ?? undefined,
+  };
+}
+
+// A claimed design with no order after this long was left by a request that
+// died between the claim and the insert; a later submit may take it over.
+const STALE_CLAIM_MS = 30_000;
+
+/**
+ * Take the design for this request, atomically: only one UPDATE can move it
+ * off "draft", so two tabs submitting the same cart can't both create an order.
+ * Losing the race returns the winner's order once it exists.
+ */
+async function claimDesign(
+  service: ReturnType<typeof requireSupabaseServiceClient>,
+  designId: string,
+  auth: { isGuest: boolean; userId: string | null; guestToken: string | null },
+  from: { status: string; updatedAt?: string }
+): Promise<boolean> {
+  let q = service.from("designs").update({ status: "submitted" }).eq("id", designId).eq("status", from.status);
+  if (from.updatedAt) q = q.eq("updated_at", from.updatedAt);
+  q = auth.isGuest ? q.eq("guest_token", auth.guestToken!) : q.eq("customer_id", auth.userId!);
+  const { data } = await q.select("id");
+  return !!data?.length;
+}
+
+/**
+ * Take the design for this request, atomically: only one UPDATE can move it
+ * off "draft", so two tabs submitting the same cart can't both create an order.
+ * Losing the race returns the winner's order once it exists.
+ */
+async function claimOrFindOrder(
+  service: ReturnType<typeof requireSupabaseServiceClient>,
+  designId: string,
+  auth: { isGuest: boolean; userId: string | null; guestToken: string | null }
+): Promise<{ claimed: true } | { claimed: false; prior: PriorOrder | null }> {
+  if (await claimDesign(service, designId, auth, { status: "draft" })) return { claimed: true };
+
+  // Someone else holds it. Their order lands within a second or two.
+  for (let i = 0; i < 12; i++) {
+    const prior = await findPriorOrder(service, designId);
+    if (prior) return { claimed: false, prior };
+    await new Promise((r) => setTimeout(r, 400));
   }
-  return out;
+
+  // Still no order. The holder either gave the design back (its insert failed)
+  // or died between claim and insert. Take a stale claim over by
+  // compare-and-set on updated_at, which the touch trigger bumps, so only one
+  // taker wins.
+  const { data: row } = await service.from("designs").select("status, updated_at").eq("id", designId).maybeSingle();
+  if (row?.status === "draft" && (await claimDesign(service, designId, auth, { status: "draft" }))) {
+    return { claimed: true };
+  }
+  if (
+    row?.status === "submitted" &&
+    Date.now() - new Date(row.updated_at).getTime() > STALE_CLAIM_MS &&
+    (await claimDesign(service, designId, auth, { status: "submitted", updatedAt: row.updated_at }))
+  ) {
+    return { claimed: true };
+  }
+  return { claimed: false, prior: null };
 }
 
 /**
@@ -340,7 +454,7 @@ export async function placeOrderAction(
   input: PlaceOrderInput
 ): Promise<{ orderId?: string; orderNumber?: string; publicToken?: string; isGuest?: boolean; error?: string }> {
   const auth = await resolveCheckoutAuth(input.designId);
-  if (!auth) return { error: "We couldn’t find your design, please start over." };
+  if (!auth) return { error: DESIGN_UNREACHABLE };
   const service = requireSupabaseServiceClient();
 
   const { data: design } = await service
@@ -348,35 +462,30 @@ export async function placeOrderAction(
     .select("id, name, status, product_id, colour, colorways, size_quantities, price_snapshot, decoration_method_id, guest_contact")
     .eq("id", input.designId)
     .single();
-  if (!design) return { error: "Design not found." };
+  if (!design) return { error: DESIGN_UNREACHABLE };
 
-  // Idempotency: the design flips to "submitted" once its order exists. A
-  // back-button resubmit or a cart retry must not create a second order (and a
-  // second batch of emails). Return the order already placed for this design.
+  // Idempotency: a back-button resubmit or a cart retry must not create a
+  // second order (and a second batch of emails). Return the order already
+  // placed for this design. The claim below closes the same-moment race.
   if (design.status === "submitted") {
-    const { data: priorLine } = await service
-      .from("line_items")
-      .select("order_id")
-      .eq("design_id", design.id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (priorLine?.order_id) {
-      const { data: priorOrder } = await service
-        .from("orders")
-        .select("id, order_number, public_token")
-        .eq("id", priorLine.order_id)
-        .maybeSingle();
-      if (priorOrder) {
-        return {
-          orderId: priorOrder.id,
-          orderNumber: priorOrder.order_number ?? undefined,
-          publicToken: priorOrder.public_token ?? undefined,
-          isGuest: auth.isGuest,
-        };
-      }
-    }
+    const prior = await findPriorOrder(service, design.id);
+    if (prior) return { ...prior, isGuest: auth.isGuest };
   }
+
+  // Independent reads, sent together: the profile (members), the live price,
+  // the minimum, and the ready window.
+  const [{ data: profile }, priced, minQty, standardWindow] = await Promise.all([
+    auth.isGuest
+      ? Promise.resolve({ data: null })
+      : service.from("profiles").select("addresses").eq("id", auth.userId!).single(),
+    // The snapshot the designer wrote is the customer-facing estimate + print
+    // spec ONLY. The money actually charged (approve-and-pay bills pricing.total)
+    // is rebuilt here from the product's authoritative pricing rules, so a
+    // tampered save cannot place a real job at a fake price.
+    priceSavedDesign(service, design),
+    getMinimumOrderQty(),
+    loadStandardWindow(service),
+  ]);
 
   // Contact + shipping address: the profile for logged-in customers, the
   // design's guest_contact for guests (who have no profile).
@@ -399,23 +508,19 @@ export async function placeOrderAction(
         }
       : null;
   } else {
-    const { data: profile } = await service.from("profiles").select("addresses").eq("id", auth.userId!).single();
     address = (((profile?.addresses ?? []) as StoredAddress[])[0] ?? null) as StoredAddress | null;
   }
   if (!address?.street) return { error: "Add your contact details first." };
 
-  // The snapshot the designer wrote is the customer-facing estimate + print
-  // spec ONLY. The money actually charged (approve-and-pay bills pricing.total)
-  // is rebuilt here from the product's authoritative pricing rules, so a
-  // tampered save cannot place a real job at a fake price.
-  const { snap, colorways, colourwayQtys, combinedQty, product, unitPrices, setup, subtotal } =
-    await priceSavedDesign(service, design);
+  const { snap, colorways, colourwayQtys, combinedQty, product, unitPrices, setup, subtotal } = priced;
+
+  // Julian can't buy the blank, so the shop can't promise the job.
+  if (product?.stock_status === "out_of_stock") return { error: outOfStockMessage(product.name) };
 
   // Self-serve minimum, enforced here and not only in the UI: the cart and the
   // designer both block early, but a stale cart item or a hand-crafted request
   // must not be able to place a run smaller than Julian's production can take.
   // Admin-created orders never pass through this action.
-  const minQty = await getMinimumOrderQty();
   if (isUnderMinimum(combinedQty, minQty)) return { error: minimumOrderMessage(combinedQty, minQty) };
 
   // Flag when the trustworthy server number departs from the client estimate by
@@ -486,7 +591,9 @@ export async function placeOrderAction(
       "Confirm the timeline",
       rushTier ? null : "Quote the rush fee",
     ].filter(Boolean);
-    notes.push({ at: new Date().toISOString(), actor: "customer", text: lines.join("\n") });
+    // Staff-only: the to-dos are Julian's, and every customer_notes entry is
+    // shown on the customer's order page.
+    notes.push({ at: new Date().toISOString(), actor: "Checkout", text: lines.join("\n") });
   }
 
   // The customer's own note travels to each line's customerNotes (the one
@@ -494,6 +601,19 @@ export async function placeOrderAction(
   // echoed on their order page). Old orders carried it at
   // orders.production_notes.customer; the serializer still falls back there.
   const customerNote = (snap.customerNote ?? "").trim();
+
+  // Everything above only read. From here on the design is this request's:
+  // a second tab that got this far too gets the order this one creates.
+  const claim = await claimOrFindOrder(service, design.id, auth);
+  if (!claim.claimed) {
+    return claim.prior
+      ? { ...claim.prior, isGuest: auth.isGuest }
+      : { error: "This design is already being ordered. Check your email for the confirmation." };
+  }
+  // Give the design back when the order can't be made, so a retry can claim it.
+  const release = async () => {
+    await service.from("designs").update({ status: "draft" }).eq("id", design.id).eq("status", "submitted");
+  };
 
   const { data: order, error: orderErr } = await service
     .from("orders")
@@ -520,11 +640,15 @@ export async function placeOrderAction(
           ? address
           : { name: address.name, phone: address.phone, company: address.company ?? null }
       ),
-      customer_notes: asJson(notes),
+      customer_notes: asJson([]),
+      internal_notes: asJson(notes),
     })
     .select("id, order_number, public_token")
     .single();
-  if (orderErr) return { error: orderErr.message };
+  if (orderErr) {
+    await release();
+    return { error: orderErr.message };
+  }
 
   // Same artwork on every colourway, so every line gets the same pre-filled decoration spec (measured size + colour count
   // from the designer). Setup is a single shared fee on the first line so the
@@ -552,6 +676,7 @@ export async function placeOrderAction(
     // insert can't leave a headless submitted order with no items behind.
     await service.from("order_activity").delete().eq("order_id", order.id);
     await service.from("orders").delete().eq("id", order.id);
+    await release();
     return { error: liErr.message };
   }
 
@@ -561,12 +686,8 @@ export async function placeOrderAction(
   await writeTurnaround(
     service,
     order.id,
-    placementTurnaround(await loadStandardWindow(service), { rushDays: rushTier?.days, neededBy })
+    placementTurnaround(standardWindow, { rushDays: rushTier?.days, neededBy })
   );
-
-  // The design was a draft until the order was placed.
-  const statusUpdate = service.from("designs").update({ status: "submitted" }).eq("id", design.id);
-  await (auth.isGuest ? statusUpdate.eq("guest_token", auth.guestToken!) : statusUpdate.eq("customer_id", auth.userId!));
 
   await service.from("order_activity").insert({
     order_id: order.id,
@@ -586,7 +707,7 @@ export async function placeOrderAction(
   // Confirmation emails, the done page tells the customer to watch their
   // inbox, and Julian needs to hear about new orders without polling /admin.
   // Never fail the placed order over mail.
-  try {
+  inBackground("order confirmation emails", async () => {
     await sendOrderStatusEmail(order.id, "submitted");
     await notifyJulian(
       `New order ${order.order_number ?? order.id}, ${formatCAD(total)}`,
@@ -603,9 +724,7 @@ export async function placeOrderAction(
         .join("\n\n"),
       { orderId: order.id, kicker: "New order", tone: "purple", amountLabel: "Order total" }
     );
-  } catch (e) {
-    console.error("[checkout] order confirmation emails failed", e);
-  }
+  });
 
   return {
     orderId: order.id,

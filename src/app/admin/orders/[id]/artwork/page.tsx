@@ -10,6 +10,8 @@ import {
 } from "../artworkPieces";
 import type { LineItemDecorations } from "../../actions";
 import { ArtworkSheet, type ArtworkSection, type ArtworkTile } from "./ArtworkSheet";
+import { spotLabel } from "../spotLabel";
+import { sizeRank } from "../sizeRank";
 
 export const metadata = { title: "Artwork | Admin" };
 
@@ -55,6 +57,7 @@ export default async function OrderArtworkPage({ params }: { params: Promise<{ i
 
   const sections: ArtworkSection[] = lines.map((li, idx) => {
     const colour = (li.colour ?? {}) as { name?: string; hex?: string | null };
+    const dec = (li.decorations ?? {}) as Partial<LineItemDecorations>;
     const design = li.design_id ? designById.get(li.design_id) : undefined;
     const sizes = (li.size_quantities ?? {}) as Record<string, number>;
     const pieces = design ? collectPieces(asSceneMap(design.scene_definition)) : [];
@@ -110,11 +113,21 @@ export default async function OrderArtworkPage({ params }: { params: Promise<{ i
         design?.name ? `“${design.name}”` : null,
         Object.entries(sizes)
           .filter(([, q]) => Number(q) > 0)
+          .sort(([a], [b]) => sizeRank(a) - sizeRank(b))
           .map(([s, q]) => `${s}×${q}`)
           .join("  ") || null,
       ]
         .filter(Boolean)
         .join(", "),
+      // The job sheet: what goes where, and what the customer and Julian said.
+      specs: (dec.spots ?? []).map(spotLabel),
+      notes: [
+        { label: "Customer", text: dec.customerNotes },
+        { label: "Production", text: dec.productionNotes },
+        { label: "Shipping", text: dec.shippingNotes },
+      ]
+        .map((n) => ({ label: n.label, text: n.text?.trim() ?? "" }))
+        .filter((n) => n.text),
       colourHex: colour.hex ?? null,
       tiles,
     };

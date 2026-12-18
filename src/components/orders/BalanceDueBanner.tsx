@@ -1,11 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { formatCAD } from "@/lib/money";
 import { Button } from "@/components/ui/Button";
-import { PaymentMethodDialog, type PaymentDialogStep } from "./PaymentMethodDialog";
-import type { OrderViewActions, OrderViewEtransfer } from "./types";
+import { usePaymentChooser } from "./PaymentChooser";
+import type { OrderViewActions } from "./types";
 
 /**
  * Loud balance-due strip pinned ABOVE the order tracker. Exists for the
@@ -17,22 +16,14 @@ import type { OrderViewActions, OrderViewEtransfer } from "./types";
  */
 export function BalanceDueBanner({
   amountDue,
-  orderNumber,
-  etransfer,
   payNow,
-  reportEtransfer,
 }: {
   amountDue: number;
-  orderNumber: string | null;
-  etransfer: OrderViewEtransfer | null;
   payNow: OrderViewActions["payNow"];
-  reportEtransfer: OrderViewActions["reportEtransfer"];
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [dialogStep, setDialogStep] = useState<PaymentDialogStep>("choose");
+  const chooser = usePaymentChooser();
 
   function payByCard() {
     start(async () => {
@@ -57,33 +48,12 @@ export function BalanceDueBanner({
         <Button
           variant="primary"
           loading={pending}
-          onClick={() => {
-            if (etransfer) {
-              setDialogStep("choose");
-              setDialogOpen(true);
-            } else {
-              payByCard();
-            }
-          }}
+          onClick={() => (chooser ? chooser() : payByCard())}
         >
           {pending ? "Starting checkout…" : `Pay ${formatCAD(amountDue)}`}
         </Button>
       </div>
       {error && <p className="mt-2 text-sm text-dream-danger">{error}</p>}
-
-      {etransfer && (
-        <PaymentMethodDialog
-          open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          amountDue={amountDue}
-          orderNumber={orderNumber}
-          etransfer={etransfer}
-          payNow={payNow}
-          reportEtransfer={reportEtransfer}
-          onReported={() => router.refresh()}
-          initialStep={dialogStep}
-        />
-      )}
     </div>
   );
 }
