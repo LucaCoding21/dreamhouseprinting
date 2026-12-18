@@ -101,9 +101,9 @@ export function InvoicePanel({
             >
               {pending ? "Starting checkout…" : `Pay ${formatCAD(amountDue)}`}
             </button>
-            <p className="mt-2 text-center text-[14px] text-dream-muted">
-              {invoiceSentAt ? `Invoice sent ${fmtDate(invoiceSentAt)}` : "Approved. Pay to send your order to production."}
-            </p>
+            {invoiceSentAt && (
+              <p className="mt-2 text-center text-[14px] text-dream-muted">Invoice sent {fmtDate(invoiceSentAt)}</p>
+            )}
           </div>
         )}
         {error && <p className="mt-2 text-sm text-dream-danger">{error}</p>}
