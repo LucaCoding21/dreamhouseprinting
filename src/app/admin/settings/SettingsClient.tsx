@@ -77,6 +77,7 @@ export function SettingsClient({
             <MinimumOrderCard settings={business} />
             <CheckoutTab settings={checkout} />
             <PickupAddressCard settings={business} />
+            <TrustBadgesCard settings={business} />
           </TabsContent>
 
           <TabsContent value="payments" className="mt-4">
@@ -412,6 +413,94 @@ function PickupAddressCard({ settings }: { settings: BusinessSettings }) {
         <div className="flex justify-end">
           <Button variant="primary" loading={pending} onClick={save} className="w-full sm:w-auto">
             Save pickup address
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Trust badges                                                       */
+/* ------------------------------------------------------------------ */
+
+const TRUST_FIELDS = [
+  { key: "googleReviews", label: "Google reviews", step: "1" },
+  { key: "googleRating", label: "Google rating", step: "0.1" },
+  { key: "ordersPrinted", label: "Orders printed", step: "1" },
+] as const;
+
+function TrustBadgesCard({ settings }: { settings: BusinessSettings }) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [pending, start] = useTransition();
+  const [draft, setDraft] = useState(() => ({
+    googleReviews: String(settings.googleReviews),
+    googleRating: String(settings.googleRating),
+    ordersPrinted: String(settings.ordersPrinted),
+  }));
+  const nums = {
+    googleReviews: Number(draft.googleReviews),
+    googleRating: Number(draft.googleRating),
+    ordersPrinted: Number(draft.ordersPrinted),
+  };
+  const valid =
+    Object.values(draft).every((v) => v.trim() !== "") &&
+    Number.isInteger(nums.googleReviews) &&
+    nums.googleReviews >= 0 &&
+    Number.isInteger(nums.ordersPrinted) &&
+    nums.ordersPrinted >= 0 &&
+    nums.googleRating >= 0 &&
+    nums.googleRating <= 5;
+  const dirty =
+    nums.googleReviews !== settings.googleReviews ||
+    nums.googleRating !== settings.googleRating ||
+    nums.ordersPrinted !== settings.ordersPrinted;
+
+  function save() {
+    if (!valid) return;
+    start(async () => {
+      const res = await updateBusinessSettingsAction(nums);
+      if (res.error) toast({ title: "Failed", description: res.error, variant: "error" });
+      else {
+        toast({ title: "Trust badges saved", variant: "success" });
+        router.refresh();
+      }
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Trust badges</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm text-dream-muted">Shown under the payment options. 0 hides a badge.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {TRUST_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} htmlFor={`biz-${f.key}`}>
+              <Input
+                id={`biz-${f.key}`}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={f.key === "googleRating" ? 5 : undefined}
+                step={f.step}
+                value={draft[f.key]}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+              />
+            </Field>
+          ))}
+        </div>
+        <div className="flex justify-end">
+          <Button
+            variant="primary"
+            loading={pending}
+            disabled={!valid || !dirty}
+            onClick={save}
+            className="w-full sm:w-auto"
+          >
+            Save trust badges
           </Button>
         </div>
       </CardContent>

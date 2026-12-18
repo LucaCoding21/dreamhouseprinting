@@ -13,12 +13,27 @@ export interface BusinessSettings {
   /** Fewest pieces a customer can order online (per design). 0 = no minimum.
    *  See lib/orders/minimum.ts for where it applies. */
   minimumOrderQty: number;
+  /** Trust pills on the payment chooser. 0 hides that pill. */
+  googleReviews: number;
+  /** Star rating on Google, 0-5. Under 5 is shown as a number beside the count. */
+  googleRating: number;
+  /** Orders printed so far, shown as "600+ orders printed". */
+  ordersPrinted: number;
 }
 
 export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   pickupAddress: "",
   minimumOrderQty: DEFAULT_MIN_ONLINE_ORDER_QTY,
+  googleReviews: 31,
+  googleRating: 5,
+  ordersPrinted: 600,
 };
+
+/** A whole number >= 0, or the fallback. */
+function count(v: unknown, fallback: number): number {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
 
 /** Merge a stored settings blob over the defaults (defaults win for missing keys). */
 export function mergeBusinessSettings(raw: unknown): BusinessSettings {
@@ -27,7 +42,19 @@ export function mergeBusinessSettings(raw: unknown): BusinessSettings {
     pickupAddress: v.pickupAddress ?? DEFAULT_BUSINESS_SETTINGS.pickupAddress,
     minimumOrderQty:
       v.minimumOrderQty == null ? DEFAULT_BUSINESS_SETTINGS.minimumOrderQty : normalizeMinimum(v.minimumOrderQty),
+    googleReviews: count(v.googleReviews, DEFAULT_BUSINESS_SETTINGS.googleReviews),
+    googleRating:
+      Math.max(0, Math.min(5, Math.round(Number(v.googleRating ?? DEFAULT_BUSINESS_SETTINGS.googleRating) * 10) / 10)) || 0,
+    ordersPrinted: count(v.ordersPrinted, DEFAULT_BUSINESS_SETTINGS.ordersPrinted),
   };
+}
+
+/** What the payment chooser's trust pills need. */
+export type TrustStats = Pick<BusinessSettings, "googleReviews" | "googleRating" | "ordersPrinted">;
+
+export function trustStats(settings: BusinessSettings): TrustStats {
+  const { googleReviews, googleRating, ordersPrinted } = settings;
+  return { googleReviews, googleRating, ordersPrinted };
 }
 
 /** The trimmed pickup address, or null when none is set yet. */

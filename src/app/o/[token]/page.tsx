@@ -5,7 +5,13 @@ import type { Metadata } from "next";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { reconcileReturnedSession } from "@/lib/orders/payments";
 import { publicOrderPath } from "@/lib/orders/publicLink";
-import { serializeOrderView, resolveEtransferOption, resolvePickupAddress, designMockup } from "@/lib/orders/orderView";
+import {
+  serializeOrderView,
+  resolveEtransferOption,
+  resolvePickupAddress,
+  resolveTrustStats,
+  designMockup,
+} from "@/lib/orders/orderView";
 import { resolveReadyBy } from "@/lib/orders/turnaroundServer";
 import type { OrderStatus } from "@/lib/db/rows";
 import { OrderView } from "@/components/orders/OrderView";
@@ -179,11 +185,12 @@ export default async function PublicOrderPage({
   // Resilient to an unmigrated DB: returns null (card only) if 0015's e-transfer
   // columns or the payments settings row are missing. Never throws.
   const service = requireSupabaseServiceClient();
-  const [etransfer, readyBy, pickupAddress] = await Promise.all([
+  const [etransfer, readyBy, pickupAddress, trust] = await Promise.all([
     resolveEtransferOption(service),
     // When it will be ready: business days from approval + payment, or a set date.
     resolveReadyBy(service, loaded.order),
     loaded.order.fulfillment_method === "pickup" ? resolvePickupAddress(service) : null,
+    resolveTrustStats(service),
   ]);
 
   // Only present right after a multi-design checkout, which links here with the
@@ -233,6 +240,7 @@ export default async function PublicOrderPage({
           etransfer={etransfer}
           readyBy={readyBy}
           pickupAddress={pickupAddress}
+          trust={trust}
         />
       </main>
 

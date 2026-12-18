@@ -3,7 +3,13 @@ import Link from "next/link";
 import { getMyOrder } from "@/lib/db/orders";
 import { requireSupabaseServiceClient } from "@/lib/supabase/service";
 import { reconcileReturnedSession } from "@/lib/orders/payments";
-import { serializeOrderView, resolveEtransferOption, resolvePickupAddress, customerNoteFrom } from "@/lib/orders/orderView";
+import {
+  serializeOrderView,
+  resolveEtransferOption,
+  resolvePickupAddress,
+  resolveTrustStats,
+  customerNoteFrom,
+} from "@/lib/orders/orderView";
 import { OrderView } from "@/components/orders/OrderView";
 import { resolveReadyBy } from "@/lib/orders/turnaroundServer";
 import { LatestMessageBanner } from "@/components/orders/LatestMessageBanner";
@@ -49,7 +55,7 @@ export default async function OrderDetailPage({
   // Only the `customer` key is extracted, the internal keys never leave this
   // function.
   const activityClient = requireSupabaseServiceClient();
-  const [{ data: activity }, etransfer, { data: noteRow }, readyBy, pickupAddress] = await Promise.all([
+  const [{ data: activity }, etransfer, { data: noteRow }, readyBy, pickupAddress, trust] = await Promise.all([
     activityClient.from("order_activity").select("*").eq("order_id", order.id).order("created_at", { ascending: false }),
     // Resilient to an unmigrated DB: null (card only) if 0015's e-transfer columns
     // or the payments settings row are missing. Never throws.
@@ -58,6 +64,7 @@ export default async function OrderDetailPage({
     // When it will be ready: business days from approval + payment, or a set date.
     resolveReadyBy(activityClient, order),
     order.fulfillment_method === "pickup" ? resolvePickupAddress(activityClient) : null,
+    resolveTrustStats(activityClient),
   ]);
 
   const view = serializeOrderView({
@@ -135,6 +142,7 @@ export default async function OrderDetailPage({
         etransfer={etransfer}
         readyBy={readyBy}
         pickupAddress={pickupAddress}
+        trust={trust}
       />
     </div>
   );

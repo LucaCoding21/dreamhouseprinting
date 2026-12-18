@@ -13,6 +13,9 @@ import {
 import { Button } from "@/components/ui/Button";
 import { formatCAD } from "@/lib/money";
 import type { OrderViewActions, OrderViewEtransfer } from "./types";
+import type { ReadyBy } from "@/lib/orders/turnaround";
+import type { TrustStats } from "@/lib/businessSettings";
+import { TrustPills } from "./TrustPills";
 
 export type PaymentDialogStep = "choose" | "etransfer" | "sent";
 
@@ -34,6 +37,8 @@ export function PaymentMethodDialog({
   reportEtransfer,
   onReported,
   initialStep = "choose",
+  readyBy,
+  trust,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -46,6 +51,8 @@ export function PaymentMethodDialog({
   onReported: () => void;
   /** Open directly on the transfer instructions (e.g. "View transfer details"). */
   initialStep?: PaymentDialogStep;
+  readyBy?: ReadyBy | null;
+  trust?: TrustStats | null;
 }) {
   const router = useRouter();
   const [step, setStep] = useState<PaymentDialogStep>(initialStep);
@@ -104,10 +111,6 @@ export function PaymentMethodDialog({
           <>
             <DialogHeader>
               <DialogTitle>How would you like to pay?</DialogTitle>
-              <DialogDescription>
-                {formatCAD(amountDue)} for order {orderNumber ?? "your order"}. Both ways work great, pick whichever is
-                easier for you.
-              </DialogDescription>
             </DialogHeader>
             <div className="space-y-3 p-5 pt-2">
               <button
@@ -121,9 +124,7 @@ export function PaymentMethodDialog({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-display font-bold text-dream-ink">Debit or credit card</span>
-                  <span className="block text-sm text-dream-muted">
-                    {pending ? "Starting secure checkout…" : "Secure checkout with Stripe, confirmed instantly."}
-                  </span>
+                  {pending && <span className="block text-sm text-dream-muted">Starting checkout…</span>}
                 </span>
                 <IconChevron className="h-4 w-4 shrink-0 text-dream-faint transition-transform group-hover:translate-x-0.5 group-hover:text-dream-purple" />
               </button>
@@ -139,14 +140,13 @@ export function PaymentMethodDialog({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-display font-bold text-dream-ink">Interac e-Transfer</span>
-                  <span className="block text-sm text-dream-muted">
-                    Send it from your banking app. We confirm it, then start printing.
-                  </span>
                 </span>
                 <IconChevron className="h-4 w-4 shrink-0 text-dream-faint transition-transform group-hover:translate-x-0.5 group-hover:text-dream-purple" />
               </button>
 
               {error && <p className="text-sm text-dream-danger">{error}</p>}
+
+              <TrustPills readyBy={readyBy} trust={trust} className="mt-1" />
             </div>
           </>
         )}

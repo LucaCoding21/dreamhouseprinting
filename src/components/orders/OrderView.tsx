@@ -30,6 +30,7 @@ export function OrderView({
   etransfer,
   readyBy,
   pickupAddress,
+  trust,
 }: OrderViewProps) {
   const pricing = order.pricing;
   // Always the LIVE total, admin pricing edits show (and charge) immediately;
@@ -108,6 +109,8 @@ export function OrderView({
       etransfer={etransfer}
       payNow={actions.payNow}
       reportEtransfer={actions.reportEtransfer}
+      readyBy={readyBy}
+      trust={trust}
     >
       {/* Money first when it's owed and nothing else is asking for it. */}
       {showBalanceDue && <BalanceDueBanner amountDue={amountDue} payNow={actions.payNow} />}

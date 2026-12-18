@@ -1,4 +1,5 @@
 import type { ReadyBy } from "@/lib/orders/turnaround";
+import type { TrustStats } from "@/lib/businessSettings";
 import type { OrderStatus } from "@/lib/db/rows";
 
 /**
@@ -143,4 +144,6 @@ export interface OrderViewProps {
   readyBy?: ReadyBy | null;
   /** The shop's pickup address, shown on pickup orders. */
   pickupAddress?: string | null;
+  /** Numbers for the trust pills under the payment options. */
+  trust?: TrustStats | null;
 }

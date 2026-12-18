@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { STATUS_META, statusStageIndex, TRACKER_STAGES } from "@/lib/orderStatus";
 import { mergePaymentSettings, etransferOption } from "@/lib/paymentSettings";
-import { mergeBusinessSettings, pickupAddress } from "@/lib/businessSettings";
+import { mergeBusinessSettings, pickupAddress, trustStats, type TrustStats } from "@/lib/businessSettings";
 import { normalizeAdjustments } from "@/lib/orders/pricingMath";
 import { customerCanSeeProof } from "@/lib/orders/proofVisibility";
 import type { OrderStatus } from "@/lib/db/rows";
@@ -53,6 +53,16 @@ export async function resolvePickupAddress(service: SupabaseClient<Database>): P
     return pickupAddress(mergeBusinessSettings(data?.value));
   } catch {
     return null;
+  }
+}
+
+/** The trust pills' numbers (Admin, Settings, Checkout). Defaults on any failure. Never throws. */
+export async function resolveTrustStats(service: SupabaseClient<Database>): Promise<TrustStats> {
+  try {
+    const { data } = await service.from("settings").select("value").eq("key", "business").maybeSingle();
+    return trustStats(mergeBusinessSettings(data?.value));
+  } catch {
+    return trustStats(mergeBusinessSettings(null));
   }
 }
 

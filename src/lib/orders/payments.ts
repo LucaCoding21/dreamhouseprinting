@@ -113,7 +113,7 @@ export async function ensureCheckoutSession(
     email = customer?.email ?? email;
   }
 
-  const origin = await appOrigin();
+  const [origin, image] = await Promise.all([appOrigin(), checkoutImage(service, order.id)]);
   const orderPage = `${origin}${publicOrderPath(order.public_token)}`;
 
   try {
@@ -125,7 +125,11 @@ export async function ensureCheckoutSession(
           quantity: 1,
           price_data: {
             currency: "cad",
-            product_data: { name: `Dreamhouse Printing, Order ${order.order_number ?? order.id}` },
+            product_data: {
+              name: `Dreamhouse Printing, Order ${order.order_number ?? order.id}`,
+              // Their own approved proof beside the card field.
+              ...(image ? { images: [image] } : {}),
+            },
             unit_amount: amountCents,
           },
         },
@@ -143,6 +147,43 @@ export async function ensureCheckoutSession(
     console.error("[payments] checkout session create failed", e);
     return { error: "Could not create the Stripe checkout session." };
   }
+}
+
+/** A picture Stripe can show: a public https image, not a PDF. */
+const showableImage = (url: unknown): url is string =>
+  typeof url === "string" && url.startsWith("https://") && url.length <= 2000 && !/\.pdf(\?|$)/i.test(url);
+
+/**
+ * The picture for the Checkout line: the newest approved proof, else the
+ * newest proof, else the customer's own mockup. Null when there is nothing
+ * Stripe can show (only PDFs, nothing uploaded). Never throws.
+ */
+async function checkoutImage(service: Service, orderId: string): Promise<string | null> {
+  try {
+    const { data: proofs } = await service
+      .from("proofs")
+      .select("image, status")
+      .eq("order_id", orderId)
+      .order("created_at", { ascending: false });
+    const usable = (proofs ?? []).filter((p) => showableImage(p.image));
+    const proof = usable.find((p) => p.status === "approved") ?? usable[0];
+    if (proof) return proof.image;
+
+    const { data: lines } = await service
+      .from("line_items")
+      .select("designs(mockup_images)")
+      .eq("order_id", orderId)
+      .not("design_id", "is", null);
+    for (const line of lines ?? []) {
+      const design = line.designs as { mockup_images?: unknown } | null;
+      const mockups = Array.isArray(design?.mockup_images) ? (design.mockup_images as { url?: unknown }[]) : [];
+      const hit = mockups.find((m) => showableImage(m?.url));
+      if (hit) return hit.url as string;
+    }
+  } catch {
+    // A picture is a nicety; never block payment over it.
+  }
+  return null;
 }
 
 /** Was this Checkout session already logged as a payment on the order? */

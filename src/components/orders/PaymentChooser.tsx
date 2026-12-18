@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { useRouter } from "next/navigation";
 import { PaymentMethodDialog, type PaymentDialogStep } from "./PaymentMethodDialog";
 import type { OrderViewActions, OrderViewEtransfer } from "./types";
+import type { ReadyBy } from "@/lib/orders/turnaround";
+import type { TrustStats } from "@/lib/businessSettings";
 
 type OpenChooser = (step?: PaymentDialogStep) => void;
 
@@ -24,6 +26,8 @@ export function PaymentChooserProvider({
   etransfer,
   payNow,
   reportEtransfer,
+  readyBy,
+  trust,
   children,
 }: {
   payable: boolean;
@@ -32,6 +36,8 @@ export function PaymentChooserProvider({
   etransfer: OrderViewEtransfer | null;
   payNow: OrderViewActions["payNow"];
   reportEtransfer: OrderViewActions["reportEtransfer"];
+  readyBy?: ReadyBy | null;
+  trust?: TrustStats | null;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -57,6 +63,8 @@ export function PaymentChooserProvider({
           reportEtransfer={reportEtransfer}
           onReported={() => router.refresh()}
           initialStep={step}
+          readyBy={readyBy}
+          trust={trust}
         />
       )}
     </ChooserContext.Provider>
