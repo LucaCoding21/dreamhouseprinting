@@ -16,6 +16,7 @@ import { Select } from "@/components/ui/Select";
 import { HelpPrompt } from "@/components/support/HelpPrompt";
 import { mapEmbedUrl } from "@/lib/businessSettings";
 import { rushTierFee, type RushTier } from "@/lib/pricing/turnaroundSettings";
+import { fmtReadyDay } from "@/lib/orders/turnaround";
 import {
   RushRequest,
   EMPTY_RUSH,
@@ -169,7 +170,9 @@ export function CartClient({
   // Setup is already inside the per-piece price, so the fee base is just the
   // subtotal. The server re-derives this per order at placement; this is the
   // customer-facing preview of the same math.
-  const rushTier = resolveRushTier(rush, rushTiers);
+  // A picked date is charged at the rush tier it lands in, same as picking
+  // that tier; placeOrderAction re-resolves both from the shop's settings.
+  const rushTier = resolveRushTier(rush, rushTiers, standardDays);
   const rushAmount = rushTier ? rushTierFee(subtotal, 0, rushTier.pct) : 0;
   // Shipping is free on every order (see checkout settings), so the only line
   // between subtotal and the out-the-door number is rush and sales tax. Compute
@@ -637,7 +640,9 @@ export function CartClient({
                   {rushTier && rushAmount > 0 && (
                     <div className="flex items-center justify-between">
                       <dt className="text-dream-muted">
-                        Rush (+{rushTier.pct}%, {rushTier.days} business days)
+                        Rush (+{rushTier.pct}%, {rush.mode === "date" && rush.date
+                          ? `by ${fmtReadyDay(rush.date)}`
+                          : `${rushTier.days} business days`})
                       </dt>
                       <dd className="text-dream-ink">{formatCAD(rushAmount)}</dd>
                     </div>

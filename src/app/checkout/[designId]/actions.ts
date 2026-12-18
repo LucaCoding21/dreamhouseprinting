@@ -7,8 +7,9 @@ import { roundCents, formatCAD } from "@/lib/money";
 import { sendOrderStatusEmail, notifyJulian } from "@/lib/notify";
 import { inBackground } from "@/lib/background";
 import { rushFee } from "@/lib/pricing/rush";
-import { rushTierFee } from "@/lib/pricing/turnaroundSettings";
-import { loadStandardWindow, placementTurnaround, writeTurnaround } from "@/lib/orders/turnaroundServer";
+import { rushTierFee, rushTierForDays } from "@/lib/pricing/turnaroundSettings";
+import { loadTurnaroundSettings, placementTurnaround, writeTurnaround } from "@/lib/orders/turnaroundServer";
+import { businessDaysBetween, shopToday, standardWindowFrom } from "@/lib/orders/turnaround";
 import { colourCountFromText } from "@/lib/pricing/quote";
 import { decorationForMethodSlug, piecesFromSizes, priceJob, type QuotePrint } from "@/lib/pricing/recipe";
 import { getPricingContext, pricingForProduct } from "@/lib/pricing/recipeServer";
@@ -474,7 +475,7 @@ export async function placeOrderAction(
 
   // Independent reads, sent together: the profile (members), the live price,
   // the minimum, and the ready window.
-  const [{ data: profile }, priced, minQty, standardWindow] = await Promise.all([
+  const [{ data: profile }, priced, minQty, turnaroundSettings] = await Promise.all([
     auth.isGuest
       ? Promise.resolve({ data: null })
       : service.from("profiles").select("addresses").eq("id", auth.userId!).single(),
@@ -484,8 +485,9 @@ export async function placeOrderAction(
     // tampered save cannot place a real job at a fake price.
     priceSavedDesign(service, design),
     getMinimumOrderQty(),
-    loadStandardWindow(service),
+    loadTurnaroundSettings(service),
   ]);
+  const standardWindow = standardWindowFrom(turnaroundSettings);
 
   // Contact + shipping address: the profile for logged-in customers, the
   // design's guest_contact for guests (who have no profile).
@@ -543,14 +545,27 @@ export async function placeOrderAction(
       ? { days: Math.max(0, Math.round(Number(snapRush.days) || 0)), pct: Number(snapRush.pct) }
       : null;
   const fromInput = input.rushTier !== undefined;
-  const rushTier = fromInput
-    ? input.rushTier && Number(input.rushTier.pct) > 0
-      ? {
-          days: Math.max(0, Math.round(Number(input.rushTier.days) || 0)),
-          pct: Number(input.rushTier.pct),
-        }
-      : null
-    : snapTier;
+  // When the caller owns the ask, the tier is looked up in the shop's own
+  // settings, never taken from the request: a picked date is charged the tier
+  // it lands in (the same rule the cart shows), and a picked tier is matched by
+  // its day count so a tampered percentage can't lower the fee.
+  const inputDate = ISO_DATE.test(input.neededBy ?? "") ? input.neededBy! : null;
+  if (fromInput && inputDate && inputDate < shopToday()) {
+    return { error: "That date has passed. Pick a new one." };
+  }
+  let rushTier: { days: number; pct: number } | null = snapTier;
+  if (fromInput) {
+    rushTier = null;
+    if (inputDate) {
+      const { tier } = rushTierForDays(businessDaysBetween(shopToday(), inputDate), turnaroundSettings);
+      if (tier) rushTier = { days: tier.days, pct: tier.pct };
+    } else if (input.rushTier) {
+      const days = Math.round(Number(input.rushTier.days) || 0);
+      const tier = turnaroundSettings.rushTiers.find((t) => t.days === days);
+      if (!tier) return { error: "Rush options just changed. Refresh the page and pick again." };
+      rushTier = { days: tier.days, pct: tier.pct };
+    }
+  }
   const rush = rushTier
     ? rushTierFee(subtotal, setup, rushTier.pct)
     : fromInput
@@ -585,7 +600,9 @@ export async function placeOrderAction(
     // the first line and Julian wants no separator characters anywhere.
     const lines = [
       rushTier
-        ? `Rush requested: ${rushTier.days} business days (+${rushTier.pct}%, ${formatCAD(rush)})`
+        ? neededBy
+          ? `Rush requested: their date needs the ${rushTier.days} business day rush (+${rushTier.pct}%, ${formatCAD(rush)})`
+          : `Rush requested: ${rushTier.days} business days (+${rushTier.pct}%, ${formatCAD(rush)})`
         : "Rush turnaround requested",
       neededBy ? `Needs it by ${neededBy}` : null,
       "Confirm the timeline",

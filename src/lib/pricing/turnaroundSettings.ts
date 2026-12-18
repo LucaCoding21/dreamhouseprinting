@@ -76,6 +76,34 @@ export function mergeTurnaroundSettings(raw: unknown): TurnaroundSettings {
   };
 }
 
+/** What a picked in-hand date costs. */
+export interface DateRush {
+  /** The tier needed to make the date, or null when standard time covers it (or no tiers are set up). */
+  tier: RushTier | null;
+  /** Sooner than the fastest tier: priced at the fastest tier, and the shop confirms it can make it. */
+  tooSoon: boolean;
+}
+
+/**
+ * The rush tier a picked date falls into, given the business days between
+ * today and that date. A date the standard window's far end can't promise
+ * needs the slowest (cheapest) tier that still makes it; one sooner than
+ * every tier takes the fastest. Same rule on the cart and in placeOrderAction,
+ * so picking a date can never cost less than picking the tier it needs.
+ */
+export function rushTierForDays(
+  businessDays: number,
+  settings: Pick<TurnaroundSettings, "standardDays" | "rushTiers">,
+): DateRush {
+  if (settings.rushTiers.length === 0 || businessDays >= settings.standardDays) {
+    return { tier: null, tooSoon: false };
+  }
+  const slowestFirst = [...settings.rushTiers].sort((a, b) => b.days - a.days);
+  const fits = slowestFirst.find((t) => t.days <= businessDays);
+  if (fits) return { tier: fits, tooSoon: false };
+  return { tier: slowestFirst[slowestFirst.length - 1], tooSoon: true };
+}
+
 /** Flat rush surcharge for a tier: pct% of the pre-tax job, whole cents. */
 export function rushTierFee(subtotal: number, setup: number, pct: number): number {
   return roundCents((subtotal + setup) * (pct / 100));

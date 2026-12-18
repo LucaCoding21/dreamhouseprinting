@@ -2,7 +2,11 @@ import "server-only";
 
 import type { Json, Database } from "@/lib/db/types";
 import type { requireSupabaseServiceClient } from "@/lib/supabase/service";
-import { TURNAROUND_SETTINGS_KEY, mergeTurnaroundSettings } from "@/lib/pricing/turnaroundSettings";
+import {
+  TURNAROUND_SETTINGS_KEY,
+  mergeTurnaroundSettings,
+  type TurnaroundSettings,
+} from "@/lib/pricing/turnaroundSettings";
 import {
   PRE_APPROVAL_STATUSES,
   clockShouldRun,
@@ -33,9 +37,13 @@ type Service = ReturnType<typeof requireSupabaseServiceClient>;
 type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"];
 const asJson = (v: unknown) => v as unknown as Json;
 
-export async function loadStandardWindow(service: Service): Promise<StandardWindow> {
+export async function loadTurnaroundSettings(service: Service): Promise<TurnaroundSettings> {
   const { data } = await service.from("settings").select("value").eq("key", TURNAROUND_SETTINGS_KEY).maybeSingle();
-  return standardWindowFrom(mergeTurnaroundSettings(data?.value));
+  return mergeTurnaroundSettings(data?.value);
+}
+
+export async function loadStandardWindow(service: Service): Promise<StandardWindow> {
+  return standardWindowFrom(await loadTurnaroundSettings(service));
 }
 
 /** The turnaround columns for one order, or null when 0017 isn't applied (or the order is gone). */
@@ -76,8 +84,10 @@ export function placementTurnaround(
   standard: StandardWindow,
   opts: { rushDays?: number | null; neededBy?: string | null } = {},
 ): Turnaround {
-  if (opts.rushDays && opts.rushDays > 0) return { kind: "days", min: opts.rushDays, max: opts.rushDays };
+  // A picked date wins over its rush tier's day count: the customer named the
+  // day, and the tier is only what that day costs.
   if (opts.neededBy) return { kind: "date", requested: true };
+  if (opts.rushDays && opts.rushDays > 0) return { kind: "days", min: opts.rushDays, max: opts.rushDays };
   return { kind: "days", min: standard.min, max: standard.max };
 }
 

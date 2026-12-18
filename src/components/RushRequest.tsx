@@ -1,10 +1,15 @@
 "use client";
 
 import React from "react";
-import { fmtDaysRange } from "@/lib/orders/turnaround";
+import { businessDaysBetween, fmtDaysRange, shopToday } from "@/lib/orders/turnaround";
 import { cn } from "@/lib/cn";
 import { formatCAD } from "@/lib/money";
-import { rushTierFee, type RushTier } from "@/lib/pricing/turnaroundSettings";
+import {
+  rushTierFee,
+  rushTierForDays,
+  type DateRush,
+  type RushTier,
+} from "@/lib/pricing/turnaroundSettings";
 import { RushDatePicker } from "@/components/RushDatePicker";
 
 /** Which rush ask the customer made: nothing, a target date, or a priced tier. */
@@ -20,12 +25,27 @@ export interface RushRequestValue {
 
 export const EMPTY_RUSH: RushRequestValue = { mode: "none", date: null, tierId: null };
 
+/** What the picked date costs, or null when no date is picked yet. */
+export function rushForDate(
+  date: string | null,
+  tiers: RushTier[],
+  standardDays: number,
+): DateRush | null {
+  if (!date) return null;
+  return rushTierForDays(businessDaysBetween(shopToday(), date), { rushTiers: tiers, standardDays });
+}
+
 /**
- * Resolve a rush selection to the tier it points at. Returns null for a date
- * request (no automatic fee, our team quotes it) or no rush at all, so callers
- * can treat "no tier" as "nothing to charge".
+ * Resolve a rush selection to the tier it is charged at: the picked tier, or
+ * for a picked date the tier that date falls into. Null means nothing to
+ * charge. placeOrderAction re-resolves both on the server.
  */
-export function resolveRushTier(value: RushRequestValue, tiers: RushTier[]): RushTier | null {
+export function resolveRushTier(
+  value: RushRequestValue,
+  tiers: RushTier[],
+  standardDays: number,
+): RushTier | null {
+  if (value.mode === "date") return rushForDate(value.date, tiers, standardDays)?.tier ?? null;
   if (value.mode !== "sooner") return null;
   return tiers.find((t) => t.id === value.tierId) ?? null;
 }
@@ -81,9 +101,13 @@ export function RushRequest({
             value={value.date}
             onChange={(date) => onChange({ mode: "date", date, tierId: null })}
           />
-          <p className="mt-2 text-[14px] leading-relaxed text-dream-muted">
-            Our team will confirm the timeline and quote any rush fee.
-          </p>
+          <DateRushPrice
+            date={value.date}
+            tiers={tiers}
+            standardDays={standardDays}
+            subtotal={subtotal}
+            setupTotal={setupTotal}
+          />
         </RushChoice>
 
         {/* Priced options only exist when Julian has rush tiers configured; with
@@ -114,23 +138,13 @@ export function RushRequest({
                       }
                       aria-pressed={on}
                       className={cn(
-                        "flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors sm:px-3.5",
+                        "w-full rounded-xl border text-left transition-colors",
                         on
                           ? "border-dream-purple bg-dream-lavender-mist"
                           : "border-dream-line bg-white hover:border-dream-purple/50",
                       )}
                     >
-                      {/* Label with the percentage underneath, fee pill on the
-                          right: one row per tier at any width. Side by side, the
-                          3-day row (longest fee) used to wrap or truncate while
-                          the other two fit, so the three rows read differently. */}
-                      <span className="flex min-w-0 flex-col leading-tight">
-                        <span className="font-display text-sm font-bold text-dream-ink">{t.days} business days</span>
-                        <span className="text-[13px] font-semibold text-dream-muted">+{t.pct}% on your order</span>
-                      </span>
-                      <span className="shrink-0 rounded-full bg-dream-sun px-2.5 py-0.5 font-display text-[14px] font-extrabold text-dream-ink">
-                        +{formatCAD(fee)}
-                      </span>
+                      <TierRow tier={t} fee={fee} />
                     </button>
                   );
                 })}
@@ -144,6 +158,63 @@ export function RushRequest({
         )}
       </div>
     </div>
+  );
+}
+
+/** Label with the percentage underneath, fee pill on the right: one row per
+ *  tier at any width. Side by side, the 3-day row (longest fee) used to wrap
+ *  or truncate while the other two fit, so the rows read differently. */
+function TierRow({ tier, fee, label }: { tier: RushTier; fee: number; label?: string }) {
+  return (
+    <span className="flex w-full items-center justify-between gap-3 px-3 py-2.5 sm:px-3.5">
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="font-display text-sm font-bold text-dream-ink">
+          {label ?? `${tier.days} business days`}
+        </span>
+        <span className="text-[13px] font-semibold text-dream-muted">+{tier.pct}% on your order</span>
+      </span>
+      <span className="shrink-0 rounded-full bg-dream-sun px-2.5 py-0.5 font-display text-[14px] font-extrabold text-dream-ink">
+        +{formatCAD(fee)}
+      </span>
+    </span>
+  );
+}
+
+/** The price of the picked date: the rush tier it lands in, or no fee. */
+function DateRushPrice({
+  date,
+  tiers,
+  standardDays,
+  subtotal,
+  setupTotal,
+}: {
+  date: string | null;
+  tiers: RushTier[];
+  standardDays: number;
+  subtotal: number;
+  setupTotal: number;
+}) {
+  const note = "mt-2 text-[14px] leading-relaxed text-dream-muted";
+  // No priced tiers set up: the shop quotes any rush itself.
+  if (tiers.length === 0) {
+    return <p className={note}>Our team will confirm the timeline and quote any rush fee.</p>;
+  }
+  const result = rushForDate(date, tiers, standardDays);
+  if (!result) return null;
+  if (!result.tier) return <p className={note}>No rush fee for this date.</p>;
+  return (
+    <>
+      <div className="mt-3 rounded-xl border border-dream-purple bg-dream-lavender-mist">
+        <TierRow
+          tier={result.tier}
+          fee={rushTierFee(subtotal, setupTotal, result.tier.pct)}
+          label={`Rush, ${result.tier.days} business days`}
+        />
+      </div>
+      {result.tooSoon && (
+        <p className={note}>That&apos;s faster than our quickest rush. We&apos;ll confirm we can make it.</p>
+      )}
+    </>
   );
 }
 

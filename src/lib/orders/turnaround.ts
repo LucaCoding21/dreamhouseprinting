@@ -120,6 +120,28 @@ export function addBusinessDaysIso(iso: string, n: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * Business days after `fromIso` up to and including `toIso` (weekends skipped),
+ * the inverse of addBusinessDaysIso. 0 when `toIso` is not after `fromIso`.
+ */
+export function businessDaysBetween(fromIso: string, toIso: string): number {
+  const utc = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const end = utc(toIso);
+  const cur = new Date(utc(fromIso));
+  let n = 0;
+  // Capped at ~2 years so a far-off date can't spin; callers only compare
+  // against turnaround windows measured in weeks.
+  for (let i = 0; cur.getTime() < end && i < 800; i++) {
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    const day = cur.getUTCDay();
+    if (day !== 0 && day !== 6) n++;
+  }
+  return n;
+}
+
 /** The ready window for a count that started on `startIso`. */
 export function readyWindow(startIso: string, t: { min: number; max: number }): { from: string; to: string } {
   return { from: addBusinessDaysIso(startIso, t.min), to: addBusinessDaysIso(startIso, t.max) };
