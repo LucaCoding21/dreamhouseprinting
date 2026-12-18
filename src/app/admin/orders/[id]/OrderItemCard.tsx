@@ -18,6 +18,7 @@ import { ChangeProductDialog } from "./ChangeProductDialog";
 import { LinePosition } from "./LinePosition";
 import { DecorationSpotRow } from "./DecorationSpotRow";
 import { ProofReviewDialog } from "./ProofReviewDialog";
+import { RemoveProofButton } from "./RemoveProofButton";
 import { openInNewTab, fileKind } from "./ProofLightbox";
 import { PdfGlyph, PdfThumb } from "@/components/orders/PdfThumb";
 import { PriceBreakdown } from "@/components/admin/PriceBreakdown";
@@ -321,6 +322,10 @@ export function OrderItemCard({
                       View proof
                     </a>
                   )}
+                  {/* Unanswered proofs can be taken back before (or between) sends. */}
+                  {lineItem && latestProof?.status === "pending" && (
+                    <RemoveProofButton orderId={lineItem.order_id} proofId={latestProof.id} />
+                  )}
                 </div>
               </div>
             )}
@@ -371,31 +376,35 @@ export function OrderItemCard({
                   {proofHistoryOpen && (
                     <div className="mt-2 grid grid-cols-3 gap-1.5">
                       {olderProofs.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          disabled={!p.image}
-                          onClick={() => p.image && openInNewTab(p.image)}
-                          title={`${p.status.replace(/_/g, " ")}, ${relativeTime(p.created_at)}`}
-                          className="flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-dream-line bg-dream-bg p-1 transition-colors hover:border-dream-purple"
-                        >
-                          {p.image ? (
-                            fileKind(p.image) === "pdf" ? (
-                              <PdfThumb
-                                src={p.image}
-                                alt="Older proof"
-                                className="min-h-0 flex-1"
-                                fallback={<PdfGlyph iconClassName="h-5 w-5" label={null} />}
-                              />
+                        <div key={p.id} className="relative">
+                          <button
+                            type="button"
+                            disabled={!p.image}
+                            onClick={() => p.image && openInNewTab(p.image)}
+                            title={`${p.status.replace(/_/g, " ")}, ${relativeTime(p.created_at)}`}
+                            className="flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-dream-line bg-dream-bg p-1 transition-colors hover:border-dream-purple"
+                          >
+                            {p.image ? (
+                              fileKind(p.image) === "pdf" ? (
+                                <PdfThumb
+                                  src={p.image}
+                                  alt="Older proof"
+                                  className="min-h-0 flex-1"
+                                  fallback={<PdfGlyph iconClassName="h-5 w-5" label={null} />}
+                                />
+                              ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={p.image} alt="Older proof" className="min-h-0 w-full flex-1 object-contain" />
+                              )
                             ) : (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={p.image} alt="Older proof" className="min-h-0 w-full flex-1 object-contain" />
-                            )
-                          ) : (
-                            <span className="text-[10px] text-dream-faint">No file</span>
+                              <span className="text-[10px] text-dream-faint">No file</span>
+                            )}
+                            <span className="text-[10px] font-medium text-dream-muted">{relativeTime(p.created_at)}</span>
+                          </button>
+                          {lineItem && p.status === "pending" && (
+                            <RemoveProofButton orderId={lineItem.order_id} proofId={p.id} look="corner" />
                           )}
-                          <span className="text-[10px] font-medium text-dream-muted">{relativeTime(p.created_at)}</span>
-                        </button>
+                        </div>
                       ))}
                     </div>
                   )}

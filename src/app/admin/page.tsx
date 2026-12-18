@@ -119,6 +119,7 @@ const ACTIVITY_META: Record<string, { label: string; tone: string; icon: string 
   reorder: { label: "Reorder placed", tone: "bg-dream-lavender-soft text-dream-purple", icon: "repeat" },
   status_change: { label: "Status changed", tone: "bg-dream-info-soft text-dream-info", icon: "arrow" },
   proof_uploaded: { label: "Proof uploaded", tone: "bg-dream-sun-soft text-dream-warn", icon: "image" },
+  proof_removed: { label: "Proof removed", tone: "bg-dream-line text-dream-muted", icon: "image" },
   proof_approved: { label: "Proof approved", tone: "bg-dream-success-soft text-dream-success", icon: "check" },
   changes_requested: { label: "Changes requested", tone: "bg-dream-danger-soft text-dream-danger", icon: "pencil" },
   note: { label: "Note added", tone: "bg-dream-line text-dream-muted", icon: "note" },

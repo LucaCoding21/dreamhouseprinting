@@ -1251,6 +1251,59 @@ export async function uploadProofsAction(
 }
 
 /**
+ * Take back a proof the customer hasn't answered (status still pending): the
+ * row, its file in the proofs bucket and its official_mockups entry. Approved
+ * and changes-requested proofs are the record of what was agreed, so they stay.
+ * While the order is out for approval, the last pending proof on a line can't
+ * go: the customer would be left approving nothing.
+ */
+export async function removeProofAction(orderId: string, proofId: string): Promise<{ ok?: boolean; error?: string }> {
+  await requirePermission("proofs.manage");
+  const service = requireSupabaseServiceClient();
+
+  const [{ data: proof }, { data: order }] = await Promise.all([
+    service.from("proofs").select("id, order_id, line_item_id, image, status").eq("id", proofId).maybeSingle(),
+    service.from("orders").select("status, official_mockups").eq("id", orderId).maybeSingle(),
+  ]);
+  if (!proof || proof.order_id !== orderId || !order) return { error: "That proof is already gone." };
+  if (proof.status !== "pending") {
+    return { error: "The customer already answered this proof, so it stays on the order." };
+  }
+
+  if (order.status === "proof_ready") {
+    let others = service
+      .from("proofs")
+      .select("id", { count: "exact", head: true })
+      .eq("order_id", orderId)
+      .eq("status", "pending")
+      .neq("id", proofId);
+    others = proof.line_item_id ? others.eq("line_item_id", proof.line_item_id) : others.is("line_item_id", null);
+    const { count } = await others;
+    if (!count) {
+      return { error: "The customer is reviewing this proof. Add its replacement first, then remove this one." };
+    }
+  }
+
+  const { error } = await service.from("proofs").delete().eq("id", proofId);
+  if (error) return { error: error.message };
+
+  // The file and its mockup entry share the signed URL the proof row stored.
+  const mockups = (order.official_mockups ?? []) as { url: string; path: string }[];
+  const entry = mockups.find((m) => m.url === proof.image);
+  if (entry) {
+    await service
+      .from("orders")
+      .update({ official_mockups: asJson(mockups.filter((m) => m !== entry)) } satisfies OrderUpdate)
+      .eq("id", orderId);
+    if (entry.path) await service.storage.from("proofs").remove([entry.path]);
+  }
+
+  await logActivity(service, orderId, "proof_removed", { lineItemId: proof.line_item_id });
+  revalidateOrder(orderId);
+  return { ok: true };
+}
+
+/**
  * Email (or re-email) the payment link: mint/reuse a Stripe Checkout session
  * for the current order total, stamp invoice fields, and send the customer
  * their public order link with the Pay button. OPTIONAL in the approve-and-pay

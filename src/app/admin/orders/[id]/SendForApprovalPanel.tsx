@@ -21,6 +21,7 @@ const SENDABLE = new Set<string>(["draft", "submitted", "in_review", "proof_read
 const EDIT_ACTIVITY = new Set<string>([
   "order_edited",
   "proof_uploaded",
+  "proof_removed",
   "items_updated",
   "item_removed",
   "product_changed",
